@@ -37,8 +37,7 @@ CMap.Face.prototype.clear = function() {
 CMap.Face.prototype.edgeIndex = function(orientededge) {
 	for(var i=0;i<this.edges.length;i++)
 	{
-		if( this.edges[i].edge == orientededge.edge 
-			&& this.edges[i].reversed == orientededge.reversed )
+		if( this.edges[i].isEqual(orientededge) )
 		{
 			return i;
 		}
@@ -132,18 +131,20 @@ CMap.OrientedEdge.prototype.right = function(){
 CMap.OrientedEdge.prototype.clear = function(){
 	this.edge = null;
 }
+// The oriented edge found by following the contour of the face on the left
+// for the given number of steps, which may be negative.
 CMap.OrientedEdge.prototype.next = function(steps){
 	steps = defaultFor(steps,1);
-	var index = this.left().edgeIndex(this);
-	return this.left().edges[(index+steps)%this.left().edges.length];
+	var edges = this.left().edges;
+	var index = (this.left().edgeIndex(this)+steps) % edges.length;
+	if( index < 0 ) {
+		index += edges.length;
+	}
+	return edges[index];
 }
 CMap.OrientedEdge.prototype.prev = function(steps){
 	steps = defaultFor(steps,1);
-	var index = this.left().edgeIndex(this)-steps;
-	while( index < 0 ) {
-		index += this.left().edges.length;
-	}
-	return this.left().edges[index];
+	return this.next(-steps);
 }
 CMap.OrientedEdge.prototype.reverse = function(){
 	return new CMap.OrientedEdge(this.edge,!this.reversed);
@@ -188,8 +189,7 @@ CMap.Node.prototype.clear = function(){
 CMap.Node.prototype.edgeIndex = function(orientededge) {
 	for(var i=0;i<this.edges.length;i++)
 	{
-		if( this.edges[i].edge == orientededge.edge 
-			&& this.edges[i].reversed == orientededge.reversed )
+		if( this.edges[i].isEqual(orientededge) )
 		{
 			return i;
 		}
