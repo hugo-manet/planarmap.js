@@ -11,7 +11,7 @@ var layoutupdater = CMap.LayoutUpdater()
 
 planarmap.singleEdgeMap();	
 	
-var view = CMap.View(planarmap,svg).zoom();
+var view = CMap.View(planarmap,svg).zoom().nodeLabelOffset([0,1.1]);
 view.nodeText(function(node){
 	return node.attr.id ;
 }).updateLayers();
