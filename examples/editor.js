@@ -589,51 +589,9 @@ function moveSelection(alongface,alongvertex)
 	if( selection.faces.length == 0 &&
 		selection.nodes.length == 0 &&
 		selection.edges.length == 0 &&
-		selection.corners.length == 0 )
-	{
-		view.addToSelection(getRandomElement(planarmap.outerface().edges));
-		view.updateLayers();
-	} else if( selection.faces.length == 1 &&
-		selection.nodes.length == 0 &&
-		selection.edges.length == 0 &&
-		selection.corners.length == 0 )
-	{
-		var selectcorner = getRandomElement(selection.faces[0].edges);
-		view.clearSelection();
-		view.addToSelection(selectcorner);
-		view.updateLayers();
-	} else if( selection.faces.length == 0 &&
-		selection.nodes.length == 0 &&
-		selection.edges.length == 0 &&
-		selection.corners.length == 1 )
-	{
-		var corner = selection.corners[0];
-		if( !d3.event.shiftKey )
-		{
-			view.clearSelection();
-		}
-		if( alongface == 1 )
-		{
-			view.addToSelection(corner.next());
-		}
-		if( alongface == -1 )
-		{
-			view.addToSelection(corner.prev());
-		}
-		if( alongvertex == -1 )
-		{
-			view.addToSelection(corner.reverse().next());
-		}
-		if( alongvertex == 1 )
-		{
-			view.addToSelection(corner.prev().reverse());
-		}		
-		view.updateLayers();
-	} else if( selection.faces.length == 0 &&
-		selection.nodes.length == 0 &&
-		selection.edges.length == 0 &&
 		selection.corners.length == 2 )
 	{
+		// Two corners: move the second one, keep the first one with Shift.
 		var corner0 = selection.corners[0];
 		var corner1 = selection.corners[1];
 		view.clearSelection();
@@ -658,7 +616,56 @@ function moveSelection(alongface,alongvertex)
 			view.addToSelection(corner1.prev().reverse());
 		}		
 		view.updateLayers();
-	}	
+	} else if( selection.corners.length >= 1 )
+	{
+		// Otherwise move the last selected corner (the rest of the
+		// selection is kept with Shift).
+		var corner = selection.corners[selection.corners.length-1];
+		if( !d3.event.shiftKey )
+		{
+			view.clearSelection();
+		}
+		if( alongface == 1 )
+		{
+			view.addToSelection(corner.next());
+		}
+		if( alongface == -1 )
+		{
+			view.addToSelection(corner.prev());
+		}
+		if( alongvertex == -1 )
+		{
+			view.addToSelection(corner.reverse().next());
+		}
+		if( alongvertex == 1 )
+		{
+			view.addToSelection(corner.prev().reverse());
+		}		
+		view.updateLayers();
+	} else
+	{
+		// No corner selected: start from a corner of a selected face, edge
+		// or node, and from the outer face if nothing is selected.
+		var selectcorner;
+		if( selection.faces.length >= 1 )
+		{
+			selectcorner = getRandomElement(
+				getRandomElement(selection.faces).edges);
+		} else if( selection.edges.length >= 1 )
+		{
+			selectcorner = getRandomElement(selection.edges).getOriented();
+		} else if( selection.nodes.length >= 1 )
+		{
+			selectcorner = getRandomElement(
+				getRandomElement(selection.nodes).edges);
+		} else
+		{
+			selectcorner = getRandomElement(planarmap.outerface().edges);
+		}
+		view.clearSelection();
+		view.addToSelection(selectcorner);
+		view.updateLayers();
+	}
 }
 
 function createEdge()
@@ -676,6 +683,7 @@ function createEdge()
 			var newedge = planarmap.insertEdgeNextTo(edge);
 			copyAttributes(edge.edge,newedge);
 			copyAttributes(newedge.start,newedge.end);
+			view.addToSelection(newedge);
 		} else if( selection.corners.length == 2 
 			&& selection.corners[0].left() ==
 			   selection.corners[1].left() )
@@ -687,6 +695,7 @@ function createEdge()
 			var edge = planarmap.insertDiagonal(edge1.left(),[edge1,edge2]);
 			copyAttributes(edge.left,edge.right);
 			copyAttributes(edge1.edge,edge);
+			view.addToSelection(edge);
 		}
 		view.updateLayers();
 		view.updatePositions();
@@ -707,6 +716,7 @@ function splitVertexOrEdge()
 		planarmap.splitEdge(splitedge);
 		copyAttributes(splitedge.edge,splitedge.next().edge);
 		copyAttributes(splitedge.start(),splitedge.end());
+		view.addToSelection(splitedge.next().edge);
 		view.updateLayers();
 		view.updatePositions();
 	} else if( selection.faces.length == 0 &&
@@ -724,6 +734,7 @@ function splitVertexOrEdge()
 			var newedge = planarmap.splitVertex([corner1,corner2]);
 			copyAttributes(newedge.getOriented().prev().edge,newedge);
 			copyAttributes(newedge.start,newedge.end);
+			view.addToSelection(newedge);
 			view.updateLayers();
 			view.updatePositions();
 		}
