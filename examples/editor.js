@@ -454,6 +454,9 @@ d3.select("body").on("keydown",function(){
 		case "e":
 			createEdge();
 			break;
+		case "o":
+			makeOuter();
+			break;
 		case "ArrowLeft":
 			moveSelection(-1,0);
 			break;
@@ -700,6 +703,116 @@ function createEdge()
 		view.updateLayers();
 		view.updatePositions();
 	}	
+}
+
+// Move an edge between an inner face and the outer face to the other side
+// of the map: a copy of it is drawn around the whole map, then the edge
+// itself is removed. The inner face becomes the outer face, and what was
+// the outer face is now an inner face. Returns the new edge.
+function swapEdge(edge)
+{
+	// corners of the outer face at both ends of the edge
+	var cornerend = edge.getOriented(!edge.left.layout.outer);
+	var cornerstart = cornerend.next();
+	// attributes of the inner face, to be given to the new outer face
+	var savedattributes = new CMap.Face();
+	copyAttributes(edge.left.layout.outer ? edge.right : edge.left,
+		savedattributes);
+
+	var newedge = planarmap.insertDiagonal(planarmap.outerface(),
+		[cornerstart,cornerend], {outer: "left"});
+	copyAttributes(planarmap.outerface(), newedge.right);
+	copyAttributes(edge,newedge);
+	planarmap.removeEdge(edge);
+	copyAttributes(savedattributes, planarmap.outerface());
+	return newedge;
+}
+
+// Make an inner face that is adjacent to the outer face the new outer
+// face, by swapping one of the edges they share: the one drawn with the
+// largest number of segments, and the longest one in case of a tie.
+// Returns the new outer face.
+function borderFaceToOuter(face)
+{
+	var maxEdgeSegments = -1, maxLength = 0, bestEdge = null;
+	face.edges.forEach(function(oredge){
+		var edge = oredge.edge;
+		if( oredge.right().layout.outer && (
+			edge.layout.vert.length > maxEdgeSegments ||
+			(edge.layout.vert.length == maxEdgeSegments
+				&& CMap.edgeLength(edge) > maxLength) ) )
+		{
+			bestEdge = edge;
+			maxEdgeSegments = edge.layout.vert.length;
+			maxLength = CMap.edgeLength(edge);
+		}
+	});
+	if( bestEdge == null )
+	{
+		throw "Face is not adjacent to the outer face";
+	}
+	return swapEdge(bestEdge).left;
+}
+
+// Make any face the outer face: the faces on a shortest dual path from the
+// current outer face to it become the outer face one after the other, with
+// a delay of timeout milliseconds between two of them so that the layout
+// has time to adapt.
+function faceToOuter(face, timeout)
+{
+	timeout = defaultFor(timeout, 200);
+	var distLabel = "distFromNewOuter";
+	CMap.dualGraphDistance(planarmap, face, distLabel);
+
+	var curFace = planarmap.outerface();
+	var delay = timeout/20;
+	while( curFace.attr[distLabel] > 0 )
+	{
+		curFace = curFace.edges.filter(function(oredge){
+			return oredge.right().attr[distLabel] < curFace.attr[distLabel];
+		})[0].right();
+		setTimeout(function(nextFace){
+			borderFaceToOuter(nextFace);
+			view.updateLayers();
+			view.updatePositions();
+		}, delay, curFace);
+		delay += timeout;
+	}
+}
+
+// Make the selected face, or the face of the selected corner, the outer
+// face. With an edge of the outer face selected, swap that edge.
+function makeOuter()
+{
+	var selection = view.getSelection();
+	if( selection.faces.length == 0 &&
+		selection.nodes.length == 0 &&
+		selection.edges.length == 1 &&
+		selection.corners.length == 0 )
+	{
+		var edge = selection.edges[0];
+		if( !edge.left.layout.outer && !edge.right.layout.outer )
+		{
+			return;
+		}
+		addStateToUndoHistory();
+		view.clearSelection();
+		edge = swapEdge(edge);
+		view.addToSelection(edge);
+		view.updateLayers();
+		view.updatePositions();
+	} else if( selection.nodes.length == 0 &&
+		selection.edges.length == 0 &&
+		selection.faces.length + selection.corners.length == 1 )
+	{
+		var face = selection.faces.length == 1 ?
+			selection.faces[0] : selection.corners[0].left();
+		addStateToUndoHistory();
+		view.clearSelection();
+		faceToOuter(face);
+		view.updateLayers();
+		view.updatePositions();
+	}
 }
 
 function splitVertexOrEdge()
