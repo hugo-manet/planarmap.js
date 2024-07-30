@@ -589,6 +589,11 @@ CMap.PlanarMap = function (){
 		var indices = corners.map(function(ind){
 			return node.edgeIndex(ind);
 		});	
+		if( indices.length != 2 || indices[0] < 0 || indices[1] < 0 )
+		{
+			// fail before the map is modified
+			throw "splitVertex: the two corners must be at the same node";
+		}
 		var newnode = planarmap.newNode();
 		var edge = planarmap.newEdge(node,newnode,
 			corners[1].left(),corners[0].left());

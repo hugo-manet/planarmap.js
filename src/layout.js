@@ -282,7 +282,11 @@ CMap.LayoutUpdater = function() {
 			oredge.end().pos = angleSection(
 				vprev[1].pos,vprev[0].pos,
 				vnext[1].pos,1,0.5*targetLinkLength)[0];			
-			while( CMap.faceIsNonSimple(oredge.left()) || CMap.faceIsNonSimple(oredge.right()) )
+			// The new node may be incident to more faces than the two
+			// sides of the new edge: check them all.
+			while( oredge.end().edges.some(function(e){
+				return CMap.faceIsNonSimple(e.left());
+			}) )
 			{
 				oredge.end().pos = oredge.start().pos.plus(
 					oredge.end().pos.minus(oredge.start().pos)
