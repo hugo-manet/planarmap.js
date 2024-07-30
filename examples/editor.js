@@ -570,6 +570,9 @@ d3.select("body").on("keydown",function(){
 		case "s":
 			splitVertexOrEdge();
 			break;
+		case "t": // T or Shift + T
+			sliceMap();
+			break;
 		case "m":
 			toggleMarker();
 			break;
@@ -951,6 +954,43 @@ function splitVertexOrEdge()
 		}
 	}	
 }
+
+// With one edge (the base) and one node (the apex) selected, mark the slice
+// they define: the leftmost geodesic from the base to the apex is coloured
+// and the nodes are labelled by their distance to the apex. With Shift, the
+// map is also cut open along that geodesic, step by step, and the new face
+// is made the outer face.
+function sliceMap()
+{
+	var selection = view.getSelection();
+	if( selection.faces.length == 0 &&
+		selection.nodes.length == 1 &&
+		selection.edges.length == 1 &&
+		selection.corners.length == 0 )
+	{
+		var baseEdge = selection.edges[0];
+		var apexNode = selection.nodes[0];
+		var open = d3.event.shiftKey;
+		addStateToUndoHistory();
+		view.clearSelection();
+		var slice = CMap.slice(planarmap,baseEdge,apexNode);
+		view.nodeText(function(node){
+			return node.attr[slice.distanceLabel];
+		});
+		view.updateLayers();
+		view.updatePositions();
+		if( open )
+		{
+			slice.runAsync(relaxAfterStep,function(){
+				faceToOuter(slice.sliceFace());
+				view.updateLayers();
+				view.updatePositions();
+			},sliceStepDelay);
+		}
+	}
+}
+// time between two steps of the opening of a slice, in milliseconds
+var sliceStepDelay = 300;
 
 function deleteEdge()
 {

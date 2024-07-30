@@ -633,3 +633,206 @@ CMap.addPartialDualMap = function(planarmap,faces,intersectionnodeclass,dualedge
 		}
 	});
 }
+
+/*
+	Slices.
+
+	Take a planar map with a marked edge (the base) and a marked node (the
+	apex), and call B the end of the base which is furthest from the apex
+	and C the other one. Cutting the map along the leftmost geodesic that
+	goes from B to the apex and starts with the base opens it into a slice:
+	a map with one new face, whose contour is the base, a copy of the
+	geodesic from C to the apex (the "red" boundary, which is the only
+	geodesic from C to the apex inside the slice) and a geodesic from B to
+	the apex (the "blue" boundary, made of the original edges and of a copy
+	of the base).
+
+	When both ends of the base are at the same distance from the apex, the
+	map is cut along the two leftmost geodesics that start with the base in
+	either direction and end at the apex, up to the point where they merge,
+	and then along their common part.
+*/
+
+// Leftmost geodesic from a node to the node where the given label, which
+// must be the graph distance to that node, vanishes. "incoming" is an
+// oriented edge ending at the starting node, with respect to which leftmost
+// is understood: at each node the path takes the first edge that decreases
+// the label, turning clockwise from the edge it arrived by (node.edges is in
+// counterclockwise order). Returns the oriented edges of the path.
+CMap.leftmostGeodesic = function(node,incoming,label){
+	"use strict";
+	var path = [];
+	while( node.attr[label] > 0 )
+	{
+		var index = node.edgeIndex(incoming.reverse());
+		var numEdges = node.edges.length;
+		var next = null;
+		for(var i=0;i<numEdges && next === null;i++)
+		{
+			var candidate = node.edges[(index-i+numEdges)%numEdges];
+			if( candidate.end().attr[label] < node.attr[label] )
+			{
+				next = candidate;
+			}
+		}
+		if( next === null )
+		{
+			throw "leftmostGeodesic: the label is not a distance";
+		}
+		path.push(next);
+		node = next.end();
+		incoming = next;
+	}
+	return path;
+}
+
+// Mark the slice with the given base edge and apex node, and return a
+// stepped algorithm that opens it (see above); nothing is cut until its
+// steps are run. Marking means: the distance of each node to the apex is
+// stored in node.attr[algorithm.distanceLabel], the apex and the base get
+// the classes "sliceapex" and "slicebase", and the edges of the cut get the
+// class "blueboundary". When the slice is opened, their copies get the class
+// "redboundary". These class names can be changed through the optional
+// argument classes = {blue: ..., red: ..., base: ..., apex: ...}.
+// Once all the steps have run, algorithm.sliceFace() is the new face.
+CMap.slice = function(planarmap,baseEdge,apexNode,classes){
+	"use strict";
+	classes = defaultFor(classes,{});
+	var blueClass = defaultFor(classes.blue,"blueboundary"),
+		redClass = defaultFor(classes.red,"redboundary"),
+		baseClass = defaultFor(classes.base,"slicebase"),
+		apexClass = defaultFor(classes.apex,"sliceapex");
+	var label = "distancefrom" + apexClass;
+
+	var algorithm = new CMap.steppedAlgorithm();
+	algorithm.planarmap = planarmap;
+	algorithm.distanceLabel = label;
+
+	// Double an edge of the cut: the copy is drawn on its left.
+	function pushDouble(oredge)
+	{
+		algorithm.push(function(){
+			var copy = this.planarmap.insertDiagonal(oredge.left(),
+				[oredge,oredge.next()]);
+			copy.class[redClass] = true;
+		});
+	}
+	// Merge the faces on the left of two oriented edges that start at the
+	// same node, by splitting that node between them: the two halves of
+	// the cut that meet there become one.
+	function pushFuse(getCorners)
+	{
+		algorithm.push(function(){
+			var corners = getCorners();
+			var newEdge = this.planarmap.splitVertex(corners);
+			// the two copies of the node look the same
+			var from = newEdge.start, to = newEdge.end;
+			for(var key in from.class)
+			{
+				if( from.class.hasOwnProperty(key) )
+				{
+					to.class[key] = from.class[key];
+				}
+			}
+			for(var key in from.attr)
+			{
+				if( from.attr.hasOwnProperty(key) && key != "style"
+					&& key != "selected" )
+				{
+					to.attr[key] = from.attr[key];
+				}
+			}
+			if( from.attr.style )
+			{
+				to.attr.style = {};
+				for(var key in from.attr.style)
+				{
+					to.attr.style[key] = from.attr.style[key];
+				}
+			}
+			this.planarmap.removeEdge(newEdge);
+		});
+	}
+	// Cut along a path: double each of its edges, then merge the faces
+	// between consecutive edges and their copies.
+	function pushCut(path)
+	{
+		path.forEach(pushDouble);
+		path.slice(1).forEach(function(oredge,i){
+			pushFuse(function(){
+				return [path[i].next(),oredge];
+			});
+		});
+	}
+
+	CMap.graphDistance(planarmap,apexNode,label);
+	var distB = baseEdge.start.attr[label],
+		distC = baseEdge.end.attr[label];
+	function markBlue(oredge)
+	{
+		oredge.edge.class[blueClass] = true;
+	}
+	if( distB != distC )
+	{
+		// The base, oriented towards the apex, and the rest of the
+		// leftmost geodesic that starts with it.
+		var base = baseEdge.getOriented(distB < distC);
+		var path = CMap.leftmostGeodesic(base.end(),base,label);
+		path.forEach(markBlue);
+		// The copy of the base is drawn on its right: the base itself
+		// stays attached to the copies of the edges of the path.
+		algorithm.push(function(){
+			var copy = this.planarmap.insertDiagonal(base.right(),
+				[base.reverse(),base.reverse().next()]);
+			copy.class[blueClass] = true;
+		});
+		pushCut(path);
+		pushFuse(function(){
+			return [base.reverse(),path[0]];
+		});
+		algorithm.sliceFace = function(){
+			return base.right();
+		};
+	} else
+	{
+		var pathB = CMap.leftmostGeodesic(baseEdge.start,
+			baseEdge.getOriented(true),label);
+		var pathC = CMap.leftmostGeodesic(baseEdge.end,
+			baseEdge.getOriented(false),label);
+		pathB.forEach(markBlue);
+		pathC.forEach(markBlue);
+		// part of the two paths after they have merged
+		var common = [];
+		while( pathB[pathB.length-1].isEqual(pathC[pathC.length-1]) )
+		{
+			common.unshift(pathB.pop());
+			pathC.pop();
+		}
+		pushCut(pathB);
+		pushCut(pathC);
+		pushCut(common);
+		// the two corners, at the node where the paths merge, of the faces
+		// opened by the two cuts
+		var ends;
+		pushFuse(function(){
+			ends = [pathB[pathB.length-1].next(),pathC[pathC.length-1].next()];
+			return ends;
+		});
+		if( common.length > 0 )
+		{
+			pushFuse(function(){
+				// that node has just been split: take the corner which
+				// is on the side of the common part
+				var end = ends[0].start() == common[0].start() ?
+					ends[0] : ends[1];
+				return [end,common[0]];
+			});
+		}
+		algorithm.sliceFace = function(){
+			return ends[0].left();
+		};
+	}
+	apexNode.class[apexClass] = true;
+	baseEdge.class[baseClass] = true;
+	return algorithm;
+}
