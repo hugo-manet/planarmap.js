@@ -26,6 +26,50 @@ var force = CMap.force(planarmap)
 	.resume();
 layoutupdater.onChange(function(){ force.resume() });
 
+// To be called after each elementary step of a long construction: a few
+// updates of the force layout, so that the next step finds some room.
+var relaxSteps = 3;
+function relaxAfterStep()
+{
+	force.relax(relaxSteps);
+	layoutupdater.attemptStretch(planarmap);
+	view.updateLayers();
+	view.updatePositions();
+}
+
+// Replace the current map by a random planar map with numEdges edges, built
+// in three visible stages: a uniform random plane tree with uniform random
+// labels, the pointed quadrangulation that the inverse Schaeffer bijection
+// associates with it, and the map of which it is the quadrangulation
+// (Tutte's bijection). The result is a uniform random pointed planar map.
+// Each node is labelled by its distance to the pointed vertex (label 0) in
+// the quadrangulation. Each stage starts when the previous one is finished,
+// and the layout relaxes after every elementary step.
+function generateRandomMap(numEdges)
+{
+	var label = "quadDistance";
+	planarmap.singleEdgeMap();
+	CMap.growRandomTree(planarmap,
+		planarmap.edges().array()[0].getOriented(),numEdges,true)
+	.runAsync(relaxAfterStep,function(){
+		CMap.randomTreeLabeling(planarmap,label);
+		view.nodeText(function(node){
+			return node.attr[label];
+		});
+		view.updateLayers(true);
+		view.updatePositions();
+		CMap.inverseSchaefferBijection(planarmap,label)
+		.runAsync(relaxAfterStep,function(){
+			CMap.dequadrangulation(planarmap,label)
+			.runAsync(relaxAfterStep,function(){
+				view.updateLayers(true);
+				view.updatePositions();
+				force.resume();
+			});
+		});
+	});
+}
+
 // Load indicator of the force layout, in a corner of the page
 (function(){
 	var indicator = d3.select("body").append("div").attr("id","fpsindicator");
@@ -95,7 +139,17 @@ fileload.append("input").attr("type","button")
 (function(){
 	var exampleselect = filepanel.addEmpty().append("select")
 		.on("change",function(){
-			if( this.value != "" )
+			if( this.value == "randommap" )
+			{
+				var numEdges = parseInt(
+					prompt("Number of edges of the random map?","15"));
+				if( numEdges >= 1 )
+				{
+					addStateToUndoHistory();
+					view.clearSelection();
+					generateRandomMap(numEdges);
+				}
+			} else if( this.value != "" )
 			{
 				// make copy of example data
 				addStateToUndoHistory();
@@ -120,7 +174,8 @@ fileload.append("input").attr("type","button")
 		["Plane tree","tree"],
 		["Square grid","squaregrid"],
 		["Goldner-Harary","goldner-harary"],
-		["Dodecahedron","dodecahedron"]
+		["Dodecahedron","dodecahedron"],
+		["Random map...","randommap"]
 	];
 	
 	exampleselect.selectAll("option.selectoption")
