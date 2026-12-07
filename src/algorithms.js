@@ -255,6 +255,27 @@ CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
 	algorithm.planarmap = planarmap;
 	algorithm.curEdge = rootEdge;
 	algorithm.walk = CMap.randomExcursion(numEdges);
+	// For each up step of the walk, i.e. each new node, the number of
+	// siblings of that node that will be created later: the number of times
+	// the walk comes back to the level of the parent before going below it,
+	// not counting the return that closes the subtree of the node itself.
+	// It is passed to the layout, which keeps room for these siblings.
+	var walk = algorithm.walk;
+	algorithm.remainingSiblings = walk.map(function(height,i){
+		if( i == 0 || walk[i-1] > height )
+		{
+			return 0;
+		}
+		var returns = 0;
+		for(var j=i+1;j<walk.length && walk[j] >= height-1;j++)
+		{
+			if( walk[j] == height-1 )
+			{
+				returns++;
+			}
+		}
+		return returns-1;
+	});
 	algorithm.walkindex = 1;
 	for(var i=0;i<numEdges;i++)
 	{
@@ -265,7 +286,8 @@ CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
 				this.walkindex++;
 			}
 			this.curEdge = this.planarmap.insertEdgeNextTo(
-				this.curEdge.next()).getOriented();
+				this.curEdge.next(),
+				this.remainingSiblings[this.walkindex]).getOriented();
 			this.walkindex++;
 		});
 	}

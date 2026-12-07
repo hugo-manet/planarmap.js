@@ -211,21 +211,36 @@ CMap.LayoutUpdater = function() {
 			onchange();
 		},
 		"insertEdgeNextTo": 
-		function(oredge){
+		function(oredge,remainingSiblings){
+			remainingSiblings = defaultFor(remainingSiblings,0);
 			var prevEdge = oredge.prev().reverse();
 			var nextEdge = oredge.next().next();
 			var vprev = CMap.getVerticesOnEdge(prevEdge);
 			var vnext = CMap.getVerticesOnEdge(nextEdge);
+			// Divide the corner into equal sectors, one for the new edge
+			// and one for each edge still to come, and use the last one.
 			oredge.end().pos = angleSection(
 				vprev[1].pos,vprev[0].pos,
-				vnext[1].pos,1,targetLinkLength)[0];			
-			shrinkWhile(function(){
-				return CMap.faceIsNonSimple(oredge.left());
-			},function(){
+				vnext[1].pos,remainingSiblings+1,
+				targetLinkLength)[remainingSiblings];
+			var shrinkOnce = function(){
 				oredge.end().pos = oredge.start().pos.plus(
 					oredge.end().pos.minus(oredge.start().pos)
 					.mult(shrinkFactor));
+			};
+			var wasShrunk = false;
+			shrinkWhile(function(){
+				return CMap.faceIsNonSimple(oredge.left());
+			},function(){
+				shrinkOnce();
+				wasShrunk = true;
 			},"insertEdgeNextTo");
+			if( wasShrunk )
+			{
+				// The edge only just fits: shrink it once more, to stay
+				// clear of what it was touching.
+				shrinkOnce();
+			}
 			onchange();
 		},	
 		"insertDiagonal":

@@ -524,8 +524,13 @@ CMap.PlanarMap = function (){
 	}
 	/* Add edge starting at the corner to the left of the
 	 * start of orientededge and ending at a new node. 
+	 * remainingSiblings (optional) is a hint for the layout: the number
+	 * of edges that will be inserted later in what is left of that corner
+	 * after the new edge (on the side of orientededge), for which room
+	 * should be kept.
 	 */ 
-	planarmap.insertEdgeNextTo = function(orientededge){
+	planarmap.insertEdgeNextTo = function(orientededge,remainingSiblings){
+		remainingSiblings = defaultFor(remainingSiblings,0);
 		var endnode = planarmap.newNode();
 		var face = orientededge.left();
 		var startnode = orientededge.start();
@@ -536,7 +541,9 @@ CMap.PlanarMap = function (){
 		face.insertEdgeBefore(orientededge,
 			edge.getOriented(false),
 			edge.getOriented(true));
-		doOnChange("insertEdgeNextTo",function(f){f(edge.getOriented());});
+		doOnChange("insertEdgeNextTo",function(f){
+			f(edge.getOriented(),remainingSiblings);
+		});
 		return edge;
 	}
 	planarmap.insertDiagonal = function(face,corners,comments){
