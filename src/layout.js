@@ -192,15 +192,23 @@ CMap.LayoutUpdater = function() {
 			onchange();
 		},
 		"insertEdgeNextTo": 
-		function(oredge){
+		function(oredge, remainingSiblings){
 			var prevEdge = oredge.prev().reverse();
 			var nextEdge = oredge.next().next();
 			var vprev = CMap.getVerticesOnEdge(prevEdge);
 			var vnext = CMap.getVerticesOnEdge(nextEdge);
 			oredge.end().pos = angleSection(
 				vprev[1].pos,vprev[0].pos,
-				vnext[1].pos,1,targetLinkLength)[0];			
+				vnext[1].pos,remainingSiblings+1,targetLinkLength).at(-1);			
+			var wasShrinked = false;
 			while( CMap.faceIsNonSimple(oredge.left()) )
+			{
+				oredge.end().pos = oredge.start().pos.plus(
+					oredge.end().pos.minus(oredge.start().pos)
+					.mult(shrinkFactor));
+				wasShrinked = true;
+			}
+			if( wasShrinked ) // Then shrink again for good measure
 			{
 				oredge.end().pos = oredge.start().pos.plus(
 					oredge.end().pos.minus(oredge.start().pos)

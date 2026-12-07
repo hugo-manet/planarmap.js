@@ -96,6 +96,10 @@ CMap.steppedAlgorithm.prototype.done = function(){
 CMap.steppedAlgorithm.prototype.push = function(fun){
 	this.steps.push(fun);
 }
+CMap.steppedAlgorithm.prototype.append = function(other){
+  this.steps.append(other.steps);
+}
+
 
 CMap.SchaefferBijection = function(planarmap,label){
 	"use strict";
@@ -161,6 +165,56 @@ CMap.SchaefferBijection = function(planarmap,label){
 	return algorithm;
 }
 
+CMap.dequadrangulation = function(planarmap,label){
+	"use strict";
+	if( !planarmap.faces().every(function(face){
+		return face.edges.length == 4;
+	}) ) {
+		throw "Planar map is not a quadrangulation";
+	}
+  if (label === undefined) {
+    label = "quadDistance";
+    rootVertex = planarmap.nodes()[0];
+    CMap.graphDistance(planarmap, rootVertex, label);
+  }
+	if( !planarmap.edges().every(function(edge){
+		return isFinite(edge.start.attr[label]) && isFinite(edge.end.attr[label])
+			&& Math.abs(edge.start.attr[label]-edge.end.attr[label]) == 1;
+	}) ){
+		throw "Improper labeling";
+	}
+
+	var algorithm = new CMap.steppedAlgorithm();
+	algorithm.label = label;
+	algorithm.planarmap = planarmap;
+	planarmap.edges().forEach(function(edge){
+		edge.attr.bijectionstatus = "old";
+	});
+	
+	planarmap.faces().forEach(function(face){
+		if( face.edges[0].start().attr[algorithm.label] % 2 == 0 ){
+			algorithm.push(function(){
+				var diagonal = this.planarmap.insertDiagonal(face,[0,2]);
+				diagonal.attr.bijectionstatus = "new";
+			})
+		}
+    else {
+			algorithm.push(function(){
+				var diagonal = this.planarmap.insertDiagonal(face,[1,3]);
+				diagonal.attr.bijectionstatus = "new";
+			})
+		}
+	});
+	
+	planarmap.edges().forEach(function(edge){
+		algorithm.push(function(){
+			this.planarmap.removeEdge(edge);
+		})
+	});
+	
+	return algorithm;
+}
+
 CMap.inverseSchaefferBijection = function(planarmap,label){
 	"use strict";
 	if( !planarmap.edges().every(function(edge){
@@ -177,7 +231,9 @@ CMap.inverseSchaefferBijection = function(planarmap,label){
 		edge.attr.bijectionstatus = "old";
 	});
 	
+	console.log("has " + planarmap.numFaces() + " faces");
 	planarmap.faces().forEach(function(face){
+		console.log("this face has degree " + face.edges.length + " and outer is " + face.layout.outer);
 		var algo = algorithm;
 		var min = "-inf", minEdge;
 		face.edges.forEach(function(edge){
@@ -200,6 +256,8 @@ CMap.inverseSchaefferBijection = function(planarmap,label){
 						edge.start().attr[this.label] - 1 ){
 						targetEdge = targetEdge.next();
 					}
+					console.log("adding edge between " + edge + " and " + targetEdge);
+					console.log("first has left face degree " + edge.left().edges.length + " and outer " + edge.left().layout.outer);
 					var diagonal = this.planarmap.insertDiagonal(edge.left(),
 						[edge,targetEdge]);
 					diagonal.attr.bijectionstatus = "new";
@@ -223,6 +281,15 @@ CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
 	algorithm.planarmap = planarmap;
 	algorithm.curEdge = rootEdge;
 	algorithm.walk = CMap.randomExcursion(numEdges);
+  algorithm.walkDegree = [-1];
+  for (var debut = 1; debut < algorithm.walk.length; debut++){
+    algorithm.walkDegree.push(-1);
+    if (algorithm.walk[debut-1] < algorithm.walk[debut] )
+      for (var apres = debut + 1; apres < algorithm.walk.length  && algorithm.walk[apres] >= algorithm.walk[debut]-1; apres++)
+        if (algorithm.walk[apres] == algorithm.walk[debut]-1)
+          algorithm.walkDegree[debut]++;
+  }
+  console.log(algorithm.walk, algorithm.walkDegree);
 	algorithm.walkindex = 1;
 	for(var i=0;i<numEdges;i++)
 	{
@@ -233,7 +300,7 @@ CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
 				this.walkindex++;
 			}
 			this.curEdge = this.planarmap.insertEdgeNextTo(
-				this.curEdge.next()).getOriented();
+				this.curEdge.next(), this.walkDegree[this.walkindex]).getOriented();
 			this.walkindex++;
 		});
 	}
@@ -242,6 +309,7 @@ CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
 
 CMap.randomTreeLabeling = function(planarmap,label){
 	"use strict";
+  planarmap.checkIncidence();
 	var increment = {};
 	planarmap.edges().forEach(function(e){
 		increment[e.uid] = randomElement([-1,0,1]);

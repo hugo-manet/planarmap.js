@@ -75,7 +75,38 @@ fileload.append("input").attr("type","button")
 (function(){
 	var exampleselect = filepanel.addEmpty().append("select")
 		.on("change",function(){
-			if( this.value != "" )
+      if( this.value == "generate") {
+				addStateToUndoHistory();
+				view.clearSelection();
+        size = parseInt(prompt("Size of the map ?", "1"));
+        if(!(size >= 1)) {
+          console.log("Using size 15.");
+          size = 15;
+        }
+        planarmap.singleEdgeMap();
+        console.log(planarmap.edges().select(() => true));
+        CMap.growRandomTree(planarmap, planarmap.edges().select(() => true).getOriented(),size).runAll();
+        console.log(planarmap.numEdges());
+				view.updateLayers(true);
+				view.updatePositions();
+        var label = "quadDistance";
+        CMap.randomTreeLabeling(planarmap,label);
+        view.nodeText(function(node){
+          return node.attr[label];
+        });
+        view.updateLayers(true);
+        view.updatePositions();
+        setTimeout(()=>{
+          CMap.inverseSchaefferBijection(planarmap,label).runAll();
+          view.updateLayers(true);
+          view.updatePositions();
+		  setTimeout(()=>{
+			CMap.dequadrangulation(planarmap,label).runAll();
+			view.updateLayers(true);
+			view.updatePositions();
+		  },1000);
+        },1000);
+      } else if( this.value != "" )
 			{
 				// make copy of example data
 				addStateToUndoHistory();
@@ -100,7 +131,8 @@ fileload.append("input").attr("type","button")
 		["Plane tree","tree"],
 		["Square grid","squaregrid"],
 		["Goldner-Harary","goldner-harary"],
-		["Dodecahedron","dodecahedron"]
+		["Dodecahedron","dodecahedron"],
+    ["generate","generate"]
 	];
 	
 	exampleselect.selectAll("option.selectoption")
