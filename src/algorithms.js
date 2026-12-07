@@ -193,6 +193,57 @@ CMap.SchaefferBijection = function(planarmap,label){
 	return algorithm;
 }
 
+// Tutte's bijection, from a quadrangulation to the general map whose
+// quadrangulation it is: one diagonal is drawn in each face, between its two
+// corners with an even label, then the edges of the quadrangulation are
+// removed. The labels must change by one along each edge (e.g. distances to
+// a vertex): the vertices with an even label are the vertices of the new
+// map, those with an odd label become its faces. If no label is given,
+// distances to an arbitrary vertex are computed and stored in "quadDistance".
+CMap.dequadrangulation = function(planarmap,label){
+	"use strict";
+	if( !planarmap.faces().every(function(face){
+		return face.edges.length == 4;
+	}) ) {
+		throw "Planar map is not a quadrangulation";
+	}
+	if( label === undefined )
+	{
+		label = "quadDistance";
+		CMap.graphDistance(planarmap,planarmap.nodes().array()[0],label);
+	}
+	if( !planarmap.edges().every(function(edge){
+		return isFinite(edge.start.attr[label]) && isFinite(edge.end.attr[label])
+			&& Math.abs(edge.start.attr[label]-edge.end.attr[label]) == 1;
+	}) ){
+		throw "Improper labeling";
+	}
+
+	var algorithm = new CMap.steppedAlgorithm();
+	algorithm.label = label;
+	algorithm.planarmap = planarmap;
+	planarmap.edges().forEach(function(edge){
+		edge.attr.bijectionstatus = "old";
+	});
+	
+	planarmap.faces().forEach(function(face){
+		// corners 0 and 2 have labels of the same parity, as do 1 and 3
+		var first = face.edges[0].start().attr[label] % 2 == 0 ? 0 : 1;
+		algorithm.push(function(){
+			var diagonal = this.planarmap.insertDiagonal(face,[first,first+2]);
+			diagonal.attr.bijectionstatus = "new";
+		});
+	});
+	
+	planarmap.edges().forEach(function(edge){
+		algorithm.push(function(){
+			this.planarmap.removeEdge(edge);
+		})
+	});
+	
+	return algorithm;
+}
+
 CMap.inverseSchaefferBijection = function(planarmap,label){
 	"use strict";
 	if( !planarmap.edges().every(function(edge){
