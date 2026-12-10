@@ -318,8 +318,37 @@ CMap.force = function (map){
 			numrunning--;
 			return true;
 		}
-		
-    	
+		if( physicsStep() !== "ok" )
+		{
+			force.stop();
+			numrunning--;
+			return true;
+		}
+  		event.tick({type: "tick"});
+    	return false;
+  	};
+	// Perform n updates right now, synchronously (no timer, no tick event).
+	// Meant to be called between the elementary steps of a long
+	// construction, to let the layout breathe before the next step.
+	force.relax = function(n) {
+		n = defaultFor(n,1);
+		if( !enabled )
+		{
+			return force;
+		}
+		for(var i=0;i<n;i++)
+		{
+			if( physicsStep() !== "ok" )
+			{
+				break;
+			}
+		}
+		return force;
+	};
+	// One global update of all positions. Returns "ok", "converged" (forces
+	// below threshold, nothing moved) or "stuck" (no admissible step found
+	// many times in a row).
+	function physicsStep() {
     	var stepsize = initialStepsize;
     	
     	// Accumulate force and calculate energy
@@ -344,9 +373,7 @@ CMap.force = function (map){
 		}
 		if( gradSq / numUnfixed < minForceSq )
 		{
-			force.stop();
-			numrunning--;
-			return true;
+			return "converged";
 		} else
 		{
 			var done = false;
@@ -413,19 +440,15 @@ CMap.force = function (map){
 					rejectedInARow = 0;
 					console.warn("CMap.force: no admissible step found, " +
 						"the layout is probably self-intersecting. Stopping.");
-					force.stop();
-					numrunning--;
-					return true;
+					return "stuck";
 				}
 			} else
 			{
 				rejectedInARow = 0;
 			}
 		}
-
-  		event.tick({type: "tick"});
-    	return false;
-  	};
+		return "ok";
+  	}
   	
     force.start = function() {
      	return force.resume();

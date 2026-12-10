@@ -75,12 +75,44 @@ CMap.steppedAlgorithm = function(){
 	this.steps = [];
 	this.index = 0;
 }
-CMap.steppedAlgorithm.prototype.runAll = function(){
-	var done = false;
-	while( !done )
+// Run all the remaining steps. afterStep (optional) is called after each
+// of them, e.g. to let the force layout relax:
+//     algorithm.runAll(function(){ force.relax(3); })
+CMap.steppedAlgorithm.prototype.runAll = function(afterStep){
+	while( !this.done() )
 	{
-		done = this.runNext();
+		this.runNext();
+		if( afterStep )
+		{
+			afterStep();
+		}
 	}
+}
+// Same as runAll, but gives control back to the browser between two steps,
+// so that the page stays responsive and the construction is visible.
+// onDone (optional) is called once the last step has run, and delay
+// (optional) is the time between two steps, in milliseconds.
+CMap.steppedAlgorithm.prototype.runAsync = function(afterStep,onDone,delay){
+	var algorithm = this;
+	delay = defaultFor(delay,0);
+	function next()
+	{
+		if( algorithm.done() )
+		{
+			if( onDone )
+			{
+				onDone();
+			}
+			return;
+		}
+		algorithm.runNext();
+		if( afterStep )
+		{
+			afterStep();
+		}
+		setTimeout(next,delay);
+	}
+	setTimeout(next,0);
 }
 CMap.steppedAlgorithm.prototype.runNext = function(){
 	var repeat = this.steps[this.index].call(this);
