@@ -38,6 +38,10 @@ CMap.force = function (map){
 	var enabled = true;
 	var centerPull = {pull: true, center: new Vec2(0,0), coupling: 3};
 	var minForceSq = 0.05;
+	// Number of consecutive updates for which no admissible step was found,
+	// and how many of them are tolerated before the simulation stops.
+	var rejectedInARow = 0;
+	var maxRejectedInARow = 20;
 	
 	force.enabled = function(x) {
 		if(!arguments.length) return enabled;
@@ -347,7 +351,18 @@ CMap.force = function (map){
 		{
 			var done = false;
 			var maxsteps = 10;
-			while( maxsteps > 0 && !done ) {
+			// Halvings spent on non-simple configurations. This used to be
+			// unbounded: if the map is already non-simple at oldpos, no
+			// stepsize ever passes the test and the loop never returned.
+			var maxhalvings = 40;
+			if( !isFinite(energy) || !isFinite(gradSq) )
+			{
+				// e.g. two coinciding points: the forces are meaningless,
+				// do not let NaN leak into the positions
+				maxhalvings = 0;
+			}
+			var admissible = false;
+			while( maxsteps > 0 && maxhalvings > 0 && !done ) {
 				var countmax = 0;
 				CMap.forEachVertex(planarmap,function(n){
 					if( !n.layout || !n.layout.fixed || (dragforce.drag && dragforce.node == n) )
@@ -367,11 +382,14 @@ CMap.force = function (map){
 				}
 				if( CMap.planarMapIsNonSimple(planarmap) )
 				{
+					admissible = false;
 					stepsize *= 0.5;
+					maxhalvings--;
 				} else
 				{
 					var newenergy = force.energy(false);
-					if( energy - newenergy > controlParam * stepsize * gradSq )
+					admissible = isFinite(newenergy);
+					if( admissible && energy - newenergy > controlParam * stepsize * gradSq )
 					{
 						done = true;
 					} else
@@ -380,6 +398,28 @@ CMap.force = function (map){
 						maxsteps--;
 					}
 				}
+			}
+			if( !admissible )
+			{
+				// No admissible step: leave everything where it was.
+				CMap.forEachVertex(planarmap,function(n){
+					n.pos = n.oldpos.copy();
+				});
+				rejectedInARow++;
+				if( rejectedInARow >= maxRejectedInARow )
+				{
+					// Give up instead of burning CPU; the next resume()
+					// (new operation, drag, ...) tries again.
+					rejectedInARow = 0;
+					console.warn("CMap.force: no admissible step found, " +
+						"the layout is probably self-intersecting. Stopping.");
+					force.stop();
+					numrunning--;
+					return true;
+				}
+			} else
+			{
+				rejectedInARow = 0;
 			}
 		}
 

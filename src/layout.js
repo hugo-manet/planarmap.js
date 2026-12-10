@@ -165,6 +165,25 @@ CMap.LayoutUpdater = function() {
 	var minAuxVertices = 0;
 	var shrinkFactor = 0.7;
 	var onchange = function(){};
+	// The loops that shrink a new piece of the drawing until it no longer
+	// intersects anything used to be unbounded. shrinkFactor^60 is about
+	// 5e-10: beyond that, shrinking further cannot help.
+	var maxShrinkSteps = 60;
+	function shrinkWhile(test,shrink,what)
+	{
+		var steps = 0;
+		while( test() )
+		{
+			if( ++steps > maxShrinkSteps )
+			{
+				console.warn("CMap.LayoutUpdater: could not find a " +
+					"non-intersecting position in " + what);
+				return false;
+			}
+			shrink();
+		}
+		return true;
+	}
 	
 	function angleSection(prev,center,next,n,r)
 	{
@@ -200,12 +219,13 @@ CMap.LayoutUpdater = function() {
 			oredge.end().pos = angleSection(
 				vprev[1].pos,vprev[0].pos,
 				vnext[1].pos,1,targetLinkLength)[0];			
-			while( CMap.faceIsNonSimple(oredge.left()) )
-			{
+			shrinkWhile(function(){
+				return CMap.faceIsNonSimple(oredge.left());
+			},function(){
 				oredge.end().pos = oredge.start().pos.plus(
 					oredge.end().pos.minus(oredge.start().pos)
 					.mult(shrinkFactor));
-			}
+			},"insertEdgeNextTo");
 			onchange();
 		},	
 		"insertDiagonal":
@@ -224,13 +244,14 @@ CMap.LayoutUpdater = function() {
 					vnext[1].pos,2,targetLinkLength);
 				edge.layout.vert = [new CMap.AuxiliaryVertex(v[1]),
 					new CMap.AuxiliaryVertex(v[0])];			
-				while( CMap.faceIsNonSimple(edge.left) )
-				{
+				shrinkWhile(function(){
+					return CMap.faceIsNonSimple(edge.left);
+				},function(){
 					edge.layout.vert.forEach(function(v){
 						v.pos.subVec(vprev[0].pos).mult(shrinkFactor)
 						.addVec(vprev[0].pos);
 					});
-				}				
+				},"insertDiagonal (loop)");
 			} else
 			{
 				var coorleft = CMap.getFacePolygon(edge.left,edge.getOriented())
@@ -284,14 +305,15 @@ CMap.LayoutUpdater = function() {
 				vnext[1].pos,1,0.5*targetLinkLength)[0];			
 			// The new node may be incident to more faces than the two
 			// sides of the new edge: check them all.
-			while( oredge.end().edges.some(function(e){
-				return CMap.faceIsNonSimple(e.left());
-			}) )
-			{
+			shrinkWhile(function(){
+				return oredge.end().edges.some(function(e){
+					return CMap.faceIsNonSimple(e.left());
+				});
+			},function(){
 				oredge.end().pos = oredge.start().pos.plus(
 					oredge.end().pos.minus(oredge.start().pos)
 					.mult(shrinkFactor));
-			}
+			},"splitVertex");
 			onchange();
 		},
 		"removeEdge":

@@ -269,6 +269,10 @@ CMap.triangulatePolygon = function(coor){
 	var ids = coor.map(function(x,i){return i;});
 	var diag = [];
 	var cur = 0;
+	// Number of corners tried since the last ear was cut. If we went all
+	// the way around without finding an ear there is none (polygon not
+	// simple, or too degenerate) and this loop used to spin forever.
+	var sinceLastCut = 0;
 	while( c.length > 3 )
 	{ 
 		var prevnext = [(cur+c.length-1)%c.length, (cur+1)%c.length];
@@ -281,9 +285,16 @@ CMap.triangulatePolygon = function(coor){
 			{
 				cur = 0;
 			}
+			sinceLastCut = 0;
 		} else
 		{
 			cur = prevnext[1];
+			if( ++sinceLastCut > c.length )
+			{
+				console.warn("CMap.triangulatePolygon: no ear found, " +
+					"returning a partial triangulation");
+				break;
+			}
 		}
 	}
 	return diag;
