@@ -231,6 +231,11 @@ function drawSliceTree(tree)
 			face.attr.profilefill = true;
 		});
 		buildTreeLayer(tree,slice,drawing);
+		// the edge of the map which is the side of a face at a given step
+		tree.sideEdge = function(f,step){
+			return drawing.orientedEdge[
+				slice.firstDart[f] + 2*tree.faces[f].m - step - 1].edge;
+		};
 		view.updateLayers(true);
 		view.updatePositions();
 		force.resume();
@@ -685,6 +690,32 @@ function updateTreeLayer()
 		.attr("y",function(entry){ return -entry.pos.y*scale + 1.4; })
 		.text(function(entry){ return entry.m; });
 }
+// Edges of the map to be highlighted: the two sides of a face that a click
+// on a joint of its profile would exchange.
+var swapHighlight = [];
+function updateSwapHighlight()
+{
+	var layer = d3.select("#zoomgroup").select("g.swapLayer");
+	if( layer.empty() )
+	{
+		layer = d3.select("#zoomgroup").insert("g","g.nodeLayer")
+			.attr("class","swapLayer");
+	}
+	// forget edges that have left the map
+	var current = planarmap.edges().array();
+	var edges = swapHighlight.filter(function(e){
+		return current.indexOf(e) >= 0;
+	});
+	var paths = layer.selectAll("path").data(edges);
+	paths.enter().append("path");
+	paths.exit().remove();
+	paths.attr("d",function(e){
+		return "M" + CMap.getVerticesOnEdge(e.getOriented(),true,true)
+			.map(function(v){
+				return (v.pos.x*20).toFixed(2) + "," + (-v.pos.y*20).toFixed(2);
+			}).join("L");
+	});
+}
 function treeLayerOption(x)
 {
 	if( !arguments.length ) return showTreeLayer;
@@ -697,6 +728,7 @@ function treeLayerOption(x)
 	view.updatePositions = function(){
 		var result = updatePositions.apply(view,arguments);
 		updateTreeLayer();
+		updateSwapHighlight();
 		return result;
 	};
 })();
@@ -810,7 +842,19 @@ function showProfiles(tree)
 				.style("fill","#ffffff")
 				.style("stroke","#404040")
 				.style("cursor","pointer")
+				// show in the map the two sides that a click would exchange
+				.on("mouseover",function(){
+					swapHighlight = tree.sideEdge ?
+						[tree.sideEdge(f,step-1),tree.sideEdge(f,step)] : [];
+					updateSwapHighlight();
+				})
+				.on("mouseout",function(){
+					swapHighlight = [];
+					updateSwapHighlight();
+				})
 				.on("click",function(){
+					swapHighlight = [];
+					updateSwapHighlight();
 					var word = face.word.slice();
 					word[step-1] = face.word[step];
 					word[step] = face.word[step-1];
@@ -1858,6 +1902,9 @@ function showOpenedSliceProfiles(slice,baseEdge,apexNode)
 		return;
 	}
 	var tree = CMap.sliceProfiles(planarmap,base,apexNode);
+	tree.sideEdge = function(f,step){
+		return tree.faces[f].corners[step+1].edge;
+	};
 	tree.faces.forEach(function(f,i){
 		f.face.attr.style = f.face.attr.style || {};
 		f.face.attr.style.fill = profileColour(i);
