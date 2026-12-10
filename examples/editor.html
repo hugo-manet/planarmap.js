@@ -35,6 +35,14 @@ html, body {
 	pointer-events: none;
 	z-index: 10;
 }
+svg g.swapLayer path {
+	fill: none;
+	pointer-events: none;
+	stroke: #e600a8;
+	stroke-width: 3.5;
+	stroke-linecap: round;
+	opacity: 0.85;
+}
 svg g.treeLayer * {
 	pointer-events: none;
 }
@@ -112,9 +120,7 @@ svg path.edge {
 	fill: none;
 }
 svg path.edge.selected {
-	stroke: #e600a8 !important;
-	stroke-width: 3 !important;
-	filter: drop-shadow(0 0 1.5px #e600a8);
+	stroke: #902020 !important;
 	fill: none;
 }
 svg path.edge.dualedge {
