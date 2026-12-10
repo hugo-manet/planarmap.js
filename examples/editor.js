@@ -205,6 +205,7 @@ var currentSliceTree = null, currentSliceTight = false;
 function drawSliceTree(tree)
 {
 	currentSliceTree = tree;
+	treeLayer = null;
 	var slice = CMap.sliceFromProfiles(tree);
 	var drawing = CMap.drawAbstractMap(planarmap,slice);
 	showProfiles(tree);
@@ -227,11 +228,188 @@ function drawSliceTree(tree)
 			var face = drawing.orientedEdge[slice.firstDart[i]].left();
 			face.attr.style = face.attr.style || {};
 			face.attr.style.fill = profileColour(i);
+			face.attr.profilefill = true;
 		});
+		buildTreeLayer(tree,slice,drawing);
 		view.updateLayers(true);
 		view.updatePositions();
 		force.resume();
 	});
+}
+
+// Layer drawn over the map: the decorated tree of the slice that has just
+// been generated. Its vertices are the nodes of the map, the middles of
+// its edges and the centres of its faces. The arrow trees are the half-edges
+// carrying arrows (as many chevrons as arrows, pointing away from their
+// vertex); a half-edge without arrow belongs to a twig. Dashed lines join
+// each face to its base, to its twigs and to the steps that carry a slice;
+// the short green lines are its leaflets (empty slices).
+// treeLayer is {items: [...], numEdges: number of edges of the map when it
+// was built}; it is dropped as soon as the map changes.
+var treeLayer = null, showTreeLayer = true;
+function buildTreeLayer(tree,slice,drawing)
+{
+	var b = tree.b || 0, items = [];
+	function fromNode(d,v)
+	{
+		return drawing.orientedEdge[slice.org[d] == v ? d : slice.twin[d]];
+	}
+	function faceItems(f)
+	{
+		var face = tree.faces[f], first = slice.firstDart[f];
+		var drawn = drawing.orientedEdge[first].left();
+		items.push({type: "dual", face: drawn, oe: drawing.orientedEdge[first]});
+		for(var k=1;k<2*face.m;k++)
+		{
+			var d = first+k, step = 2*face.m-k-1;
+			var letter = face.m == b ? "e" : face.word[step];
+			var oe = drawing.orientedEdge[d];
+			if( letter == "e" )
+			{
+				items.push({type: "leaflet", face: drawn, oe: oe});
+			} else
+			{
+				items.push({type: "dual", face: drawn, oe: oe});
+				if( letter == "d" )
+				{
+					items.push({type: "primal", oe: oe, arrows: 0});
+				} else
+				{
+					sliceItems(face.children[step]);
+				}
+			}
+		}
+	}
+	function sliceItems(node)
+	{
+		if( typeof node == "number" || "angle" in node )
+		{
+			faceItems(typeof node == "number" ? node : node.angle);
+			return;
+		}
+		items.push({type: "primal", arrows: b-node.comp,
+			oe: fromNode(node.edgeDart,node.primal)});
+		node.parts.forEach(function(part,i){
+			var d = typeof part == "number" ? slice.firstDart[part] :
+				"angle" in part ? slice.firstDart[part.angle] : part.edgeDart;
+			items.push({type: "primal", arrows: node.sizes[i],
+				oe: fromNode(d,node.primal)});
+			sliceItems(part);
+		});
+	}
+	sliceItems(tree.root);
+	treeLayer = {items: items, numEdges: planarmap.numEdges()};
+}
+function updateTreeLayer()
+{
+	var layer = d3.select("#zoomgroup").select("g.treeLayer");
+	if( layer.empty() )
+	{
+		// above the edges, below the nodes and their labels
+		layer = d3.select("#zoomgroup").insert("g","g.nodeLayer")
+			.attr("class","treeLayer");
+	}
+	if( treeLayer !== null && treeLayer.numEdges != planarmap.numEdges() )
+	{
+		treeLayer = null;
+	}
+	var paths = layer.selectAll("path")
+		.data(treeLayer !== null && showTreeLayer ? treeLayer.items : []);
+	paths.enter().append("path");
+	paths.exit().remove();
+	var scale = 20; // screen units per map unit, as in CMap.View
+	function point(p)
+	{
+		return (p.x*scale).toFixed(2) + "," + (-p.y*scale).toFixed(2);
+	}
+	paths.attr("class",function(item){ return item.type; })
+		.attr("d",function(item){
+			// first half of the edge, from its origin to its middle
+			var pts = CMap.getVerticesOnEdge(item.oe,true,true)
+				.map(function(v){ return v.pos; });
+			var length = 0;
+			for(var i=1;i<pts.length;i++) length += pts[i].distance(pts[i-1]);
+			var half = [pts[0]], togo = length/2;
+			for(var i=1;i<pts.length && togo > 0;i++)
+			{
+				var seg = pts[i].distance(pts[i-1]);
+				half.push(seg <= togo ? pts[i] : pts[i-1].plus(
+					pts[i].minus(pts[i-1]).mult(togo/seg)));
+				togo -= seg;
+			}
+			var middle = half[half.length-1];
+			if( item.type != "primal" )
+			{
+				var centre = new Vec2(0,0);
+				item.face.edges.forEach(function(e){
+					centre.addVec(e.start().pos);
+				});
+				centre.mult(1/item.face.edges.length);
+				var to = item.type == "dual" ? middle :
+					centre.plus(middle.minus(centre).mult(0.4));
+				return "M" + point(centre) + "L" + point(to);
+			}
+			var d = "M" + half.map(point).join("L");
+			// chevrons along the half-edge
+			for(var a=1;a<=item.arrows;a++)
+			{
+				var at = a*length/2/(item.arrows+1), q = half[0], dir = null;
+				for(var i=1;i<half.length;i++)
+				{
+					var seg = half[i].distance(half[i-1]);
+					dir = half[i].minus(half[i-1]).mult(1/(seg || 1));
+					if( seg >= at || i == half.length-1 )
+					{
+						q = half[i-1].plus(dir.copy().mult(at));
+						break;
+					}
+					at -= seg;
+				}
+				var size = 0.11, back = q.minus(dir.copy().mult(size));
+				var side = dir.copy().rotate90().mult(size);
+				d += "M" + point(back.plus(side)) + "L" + point(q)
+					+ "L" + point(back.minus(side));
+			}
+			return d;
+		});
+}
+function treeLayerOption(x)
+{
+	if( !arguments.length ) return showTreeLayer;
+	showTreeLayer = x;
+	updateTreeLayer();
+}
+// the layer follows every update of the positions
+(function(){
+	var updatePositions = view.updatePositions;
+	view.updatePositions = function(){
+		var result = updatePositions.apply(view,arguments);
+		updateTreeLayer();
+		return result;
+	};
+})();
+
+// Forget the slice currently marked in the map: classes of its base, apex
+// and boundaries, colours given to its faces, profiles and decorated tree.
+function clearSliceMarks()
+{
+	planarmap.edges().forEach(function(e){
+		["slicebase","blueboundary","redboundary"].forEach(function(c){
+			if( e.class[c] ) e.class[c] = false;
+		});
+	});
+	planarmap.nodes().forEach(function(n){
+		if( n.class["sliceapex"] ) n.class["sliceapex"] = false;
+	});
+	planarmap.faces().forEach(function(f){
+		if( f.attr.profilefill )
+		{
+			delete f.attr.profilefill;
+			if( f.attr.style ) delete f.attr.style.fill;
+		}
+	});
+	treeLayer = null;
+	showProfiles(null);
 }
 
 // Colour of the i-th face of a tree of faces, in the map and in the panel
@@ -566,7 +744,18 @@ var classes = getAllClasses(planarmap);
 // b, and whether vertices of degree one are forbidden. The fields keep
 // their values from one generation to the next.
 (function(){
-	var panel = control.addPanel("randomslice","Random slice",false);
+	var panel = control.addPanel("randomslice","Random b-slice",false);
+	// link to the article that describes these slices; a click on it must
+	// not fold the panel
+	panel.header.append("a")
+		.attr("href","https://escholarship.org/uc/item/4qn653r2")
+		.attr("target","_blank")
+		.attr("title","The article: escholarship.org/uc/item/4qn653r2")
+		.attr("class","articlelink")
+		.on("click",function(){ d3.event.stopPropagation(); })
+		.append("svg").attr("viewBox","0 0 12 14").attr("width",12).attr("height",14)
+		.append("path")
+		.attr("d","M1.5,0.5h6l3,3v10h-9zM7.5,0.5v3h3M3.5,6.5h5M3.5,8.5h5M3.5,10.5h5");
 	var degreesInput = panel.addEmpty().text("Face degrees ")
 		.append("input").attr("type","text").attr("size",18)
 		.attr("pattern","\\s*[1-9]\\d*\\s*(,\\s*[1-9]\\d*\\s*)*")
@@ -580,7 +769,15 @@ var classes = getAllClasses(planarmap);
 		.append("input").attr("type","checkbox");
 	line.append("span").text(" ");
 	var message = panel.addEmpty().style("color","#ffb0a0");
-	line.append("button").text("Generate").on("click",function(){
+	panel.addToggle("Tree layer","Off","On",treeLayerOption);
+	// Enter in any of the fields generates
+	[degreesInput,bInput,tightInput].forEach(function(input){
+		input.on("keydown",function(){
+			if( d3.event.key == "Enter" ) generate();
+		});
+	});
+	line.append("button").text("Generate").on("click",generate);
+	function generate(){
 		var text = degreesInput.property("value");
 		var b = parseInt(bInput.property("value")) || 0;
 		var degrees = text.split(",").map(function(x){ return parseInt(x); });
@@ -611,7 +808,7 @@ var classes = getAllClasses(planarmap);
 		}
 		message.text(problem);
 		degreesInput.style("outline",problem == "" ? null : "2px solid #ff6040");
-	});
+	}
 })();
 
 var selectpanel = control.addPanel("select","Selection",true);
@@ -1309,6 +1506,8 @@ function sliceMap()
 		var open = d3.event.shiftKey;
 		addStateToUndoHistory();
 		view.clearSelection();
+		// a new slice replaces whatever slice was marked before
+		clearSliceMarks();
 		var slice = CMap.slice(planarmap,baseEdge,apexNode);
 		view.nodeText(function(node){
 			return node.attr[slice.distanceLabel];
@@ -1350,6 +1549,7 @@ function showOpenedSliceProfiles(slice,baseEdge,apexNode)
 	tree.faces.forEach(function(f,i){
 		f.face.attr.style = f.face.attr.style || {};
 		f.face.attr.style.fill = profileColour(i);
+		f.face.attr.profilefill = true;
 	});
 	showProfiles(tree);
 }
