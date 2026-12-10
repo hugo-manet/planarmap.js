@@ -815,7 +815,8 @@ function showProfiles(tree)
 		var face = tree.faces[f];
 		var heights = [0];
 		face.word.forEach(function(letter){
-			heights.push(heights[heights.length-1] + (letter == "d" ? -1 : 1));
+			heights.push(heights[heights.length-1] +
+				(letter == "d" ? -1 : letter == "h" ? 0 : 1));
 		});
 		var max = Math.max.apply(null,heights), min = Math.min.apply(null,heights);
 		var div = panel.append("div").attr("class","profile");
@@ -830,18 +831,19 @@ function showProfiles(tree)
 				.attr("y1",margin + dy*(max-heights[step]))
 				.attr("x2",margin + dx*(step+1))
 				.attr("y2",margin + dy*(max-heights[step+1]))
-				.style("stroke",letter == "a" ? d3.rgb(profileColour(
+				.style("stroke",child !== null ? d3.rgb(profileColour(
 					CMap.sliceTreeLeaves(child)[0])).darker(1.5) : "#404040")
-				.style("stroke-width",letter == "a" ? 4 : 1.2)
+				.style("stroke-width",child !== null ? 4 : 1.2)
 				.style("stroke-dasharray",letter == "d" ? "3,2" : null)
-				.append("title").text(letter == "a" ? describe(child) :
+				.append("title").text(child !== null ? describe(child) :
 					letter == "e" ? "empty slice" : "trivial slice");
 		});
 		// A click on a joint of the profile exchanges the two steps around
 		// it, with whatever they carry, and the slice is glued again. The
 		// tree of faces is otherwise unchanged.
 		face.word.forEach(function(letter,step){
-			if( step == 0 || letter == face.word[step-1] )
+			if( step == 0 || letter == face.word[step-1]
+				|| tree.editable === false )
 			{
 				return;
 			}
@@ -1906,12 +1908,10 @@ function sliceMap()
 function showOpenedSliceProfiles(slice,baseEdge,apexNode)
 {
 	var label = slice.distanceLabel;
-	var bipartite = planarmap.edges().every(function(e){
-		return Math.abs(e.start.attr[label] - e.end.attr[label]) == 1;
-	});
 	var base = baseEdge.getOriented(
 		baseEdge.start.attr[label] < baseEdge.end.attr[label]);
-	if( !bipartite || base.right() != slice.sliceFace() )
+	if( baseEdge.start.attr[label] == baseEdge.end.attr[label]
+		|| base.right() != slice.sliceFace() )
 	{
 		showProfiles(null);
 		return;
@@ -1920,6 +1920,10 @@ function showOpenedSliceProfiles(slice,baseEdge,apexNode)
 	tree.sideEdge = function(f,step){
 		return tree.faces[f].corners[step+1].edge;
 	};
+	// with horizontal steps the slice cannot be glued back: no editing
+	tree.editable = tree.faces.every(function(f){
+		return f.word.indexOf("h") < 0;
+	});
 	tree.faces.forEach(function(f,i){
 		f.face.attr.style = f.face.attr.style || {};
 		f.face.attr.style.fill = profileColour(i);
