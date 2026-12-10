@@ -787,9 +787,14 @@ CMap.slice = function(planarmap,baseEdge,apexNode,classes){
 			copy.class[blueClass] = true;
 		});
 		pushCut(path);
-		pushFuse(function(){
-			return [base.reverse(),path[0]];
-		});
+		if( path.length > 0 )
+		{
+			pushFuse(function(){
+				return [base.reverse(),path[0]];
+			});
+		}
+		// Otherwise the apex is an end of the base: the slice has depth
+		// one, and its new face lies between the base and its copy.
 		algorithm.sliceFace = function(){
 			return base.right();
 		};
