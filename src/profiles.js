@@ -728,7 +728,11 @@ CMap.drawAbstractMap = function(planarmap,amap){
 
 // Decompose a slice drawn in planarmap into its tree of faces. base is the
 // oriented edge of the base from B to C, with the slice on its left, and
-// apexNode the apex. In the result each face also has a field "face" (the
+// apexNode the apex. The map need not be bipartite: a side between two
+// nodes at the same distance from the apex gives a letter "h" (horizontal
+// step), which always carries a slice. Such trees can be shown but not
+// glued back by sliceFromProfiles.
+// In the result each face also has a field "face" (the
 // CMap.Face) and a field "corners" (the oriented edges of the face starting
 // at V_0, ..., V_{2m-1}).
 CMap.sliceProfiles = function(planarmap,base,apexNode){
@@ -780,6 +784,14 @@ CMap.sliceProfiles = function(planarmap,base,apexNode){
 			{
 				entry.word.push("d");
 				entry.children.push(null);
+			} else if( dist(to) == dist(from) )
+			{
+				// Not a bipartite map: a horizontal step "h". The slice
+				// between the leftmost geodesics from its two ends is
+				// never empty, and its profile ends at 0 instead of 1.
+				entry.word.push("h");
+				entry.children.push(tree.faces.length);
+				decompose(step,arriving);
 			} else
 			{
 				// empty if the leftmost geodesic from V_{j-1} starts
