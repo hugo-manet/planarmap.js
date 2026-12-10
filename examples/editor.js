@@ -82,7 +82,7 @@ function findSlice()
 
 // Option of the force layout: keep the slice upright, apex above the middle
 // of the base, by rotating the whole drawing around the origin.
-var sliceUpright = false;
+var sliceUpright = true;
 function keepSliceUpright()
 {
 	var slice = sliceUpright ? findSlice() : null;
@@ -720,6 +720,16 @@ function treeLayerOption(x)
 {
 	if( !arguments.length ) return showTreeLayer;
 	showTreeLayer = x;
+	if( x && treeLayer !== null )
+	{
+		// start again from scratch: positions kept from before the layer
+		// was hidden would be stale
+		treeLayer.faces.forEach(function(entry){
+			entry.pos = null;
+			entry.angles = null;
+			entry.sides.forEach(function(side){ side.route = null; });
+		});
+	}
 	updateTreeLayer();
 }
 // the layer follows every update of the positions
