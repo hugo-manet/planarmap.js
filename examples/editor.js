@@ -1125,9 +1125,14 @@ var classes = getAllClasses(planarmap);
 		.append("input").attr("type","checkbox");
 	line.append("span").text(" ");
 	var message = panel.addEmpty().style("color","#ffb0a0");
-	panel.addToggle("Tree layer","Off","On",treeLayerOption);
+	var treeInput = panel.addEmpty().append("label").text("show arrow tree ")
+		.append("input").attr("type","checkbox")
+		.property("checked",treeLayerOption())
+		.on("change",function(){
+			treeLayerOption(this.checked);
+		});
 	// Enter in any of the fields generates
-	[degreesInput,bInput,tightInput].forEach(function(input){
+	[degreesInput,bInput,tightInput,treeInput].forEach(function(input){
 		input.on("keydown",function(){
 			if( d3.event.key == "Enter" ) generate();
 		});
