@@ -70,6 +70,102 @@ function generateRandomMap(numEdges)
 	});
 }
 
+// Replace the current map by a uniform random slice whose inner faces have
+// the given half-degrees (first draft: bipartite maps, no other constraint).
+// A proximity profile is drawn for each face together with the faces
+// attached to it, the faces are glued accordingly, and the slice is drawn
+// edge by edge. The nodes are labelled by their distance to the apex.
+function generateRandomSlice(halfDegrees,tight)
+{
+	var tree = CMap.randomSliceTree(halfDegrees,tight);
+	var slice = CMap.sliceFromProfiles(tree);
+	var drawing = CMap.drawAbstractMap(planarmap,slice);
+	showProfiles(tree);
+	drawing.runAsync(relaxAfterStep,function(){
+		drawing.orientedEdge[slice.base].edge.class["slicebase"] = true;
+		slice.blue.forEach(function(d){
+			drawing.orientedEdge[d].edge.class["blueboundary"] = true;
+		});
+		slice.red.forEach(function(d){
+			drawing.orientedEdge[d].edge.class["redboundary"] = true;
+		});
+		var apex = drawing.node[slice.apex];
+		apex.class["sliceapex"] = true;
+		var label = "distancefromsliceapex";
+		CMap.graphDistance(planarmap,apex,label);
+		view.nodeText(function(node){
+			return node.attr[label];
+		});
+		tree.faces.forEach(function(f,i){
+			var face = drawing.orientedEdge[slice.firstDart[i]].left();
+			face.attr.style = face.attr.style || {};
+			face.attr.style.fill = profileColour(i);
+		});
+		view.updateLayers(true);
+		view.updatePositions();
+		force.resume();
+	});
+}
+
+// Colour of the i-th face of a tree of faces, in the map and in the panel
+function profileColour(i)
+{
+	return "hsl(" + (i*137)%360 + ",70%,85%)";
+}
+
+// Show the proximity profiles of a tree of faces (see src/profiles.js) in
+// a panel at the bottom of the page: one path per face, from proximity 0 at
+// B to proximity 1 at C. A down step (trivial slice) is dashed, an up step
+// with an empty slice is thin, and an up step carrying a slice is thick,
+// in the colour of the face at the base of that slice.
+function showProfiles(tree)
+{
+	var panel = d3.select("#profiles");
+	if( panel.empty() )
+	{
+		panel = d3.select("body").append("div").attr("id","profiles");
+	}
+	panel.selectAll("*").remove();
+	if( !tree )
+	{
+		return;
+	}
+	var dx = 14, dy = 10, margin = 6;
+	// faces in depth-first order from the root
+	var order = [];
+	(function visit(f){
+		order.push(f);
+		tree.faces[f].children.forEach(function(c){
+			if( c !== null ) visit(c);
+		});
+	})(tree.root);
+	order.forEach(function(f){
+		var face = tree.faces[f];
+		var heights = [0];
+		face.word.forEach(function(letter){
+			heights.push(heights[heights.length-1] + (letter == "d" ? -1 : 1));
+		});
+		var max = Math.max.apply(null,heights), min = Math.min.apply(null,heights);
+		var div = panel.append("div").attr("class","profile");
+		var svg = div.append("svg")
+			.attr("width",dx*face.word.length + 2*margin)
+			.attr("height",dy*(max-min) + 2*margin)
+			.style("background",profileColour(f));
+		face.word.forEach(function(letter,step){
+			var child = face.children[step];
+			svg.append("line")
+				.attr("x1",margin + dx*step)
+				.attr("y1",margin + dy*(max-heights[step]))
+				.attr("x2",margin + dx*(step+1))
+				.attr("y2",margin + dy*(max-heights[step+1]))
+				.style("stroke",letter == "a" ? d3.rgb(profileColour(child)).darker(1.5) : "#404040")
+				.style("stroke-width",letter == "a" ? 4 : 1.2)
+				.style("stroke-dasharray",letter == "d" ? "3,2" : null);
+		});
+		div.append("span").text("degree " + 2*face.m);
+	});
+}
+
 // Load indicator of the force layout, in a corner of the page
 (function(){
 	var indicator = d3.select("body").append("div").attr("id","fpsindicator");
@@ -139,7 +235,22 @@ fileload.append("input").attr("type","button")
 (function(){
 	var exampleselect = filepanel.addEmpty().append("select")
 		.on("change",function(){
-			if( this.value == "randommap" )
+			if( this.value == "randomslice" )
+			{
+				var degrees = (prompt("Degrees of the inner faces of the "
+					+ "random slice (even numbers)","4,6,4,8,4,6,4") || "")
+					.split(",").map(function(x){ return parseInt(x); });
+				if( degrees.length >= 1 && degrees.every(function(x){
+					return x >= 2 && x % 2 == 0; }) )
+				{
+					var tight = confirm("Forbid vertices of degree one "
+						+ "(tight slice)?");
+					addStateToUndoHistory();
+					view.clearSelection();
+					generateRandomSlice(degrees.map(function(x){
+						return x/2; }),tight);
+				}
+			} else if( this.value == "randommap" )
 			{
 				var numEdges = parseInt(
 					prompt("Number of edges of the random map?","15"));
@@ -175,7 +286,8 @@ fileload.append("input").attr("type","button")
 		["Square grid","squaregrid"],
 		["Goldner-Harary","goldner-harary"],
 		["Dodecahedron","dodecahedron"],
-		["Random map...","randommap"]
+		["Random map...","randommap"],
+		["Random slice...","randomslice"]
 	];
 	
 	exampleselect.selectAll("option.selectoption")
@@ -986,11 +1098,36 @@ function sliceMap()
 				{
 					faceToOuter(slice.sliceFace());
 				}
+				showOpenedSliceProfiles(slice,baseEdge,apexNode);
 				view.updateLayers();
 				view.updatePositions();
 			},sliceStepDelay);
 		}
 	}
+}
+// After a slice has been opened: if the map is bipartite and the ends of
+// the base are at different distances from the apex, decompose the slice
+// into its tree of faces, colour the faces and show their proximity
+// profiles. Otherwise the panel is emptied.
+function showOpenedSliceProfiles(slice,baseEdge,apexNode)
+{
+	var label = slice.distanceLabel;
+	var bipartite = planarmap.edges().every(function(e){
+		return Math.abs(e.start.attr[label] - e.end.attr[label]) == 1;
+	});
+	var base = baseEdge.getOriented(
+		baseEdge.start.attr[label] < baseEdge.end.attr[label]);
+	if( !bipartite || base.right() != slice.sliceFace() )
+	{
+		showProfiles(null);
+		return;
+	}
+	var tree = CMap.sliceProfiles(planarmap,base,apexNode);
+	tree.faces.forEach(function(f,i){
+		f.face.attr.style = f.face.attr.style || {};
+		f.face.attr.style.fill = profileColour(i);
+	});
+	showProfiles(tree);
 }
 // time between two steps of the opening of a slice, in milliseconds
 var sliceStepDelay = 300;
