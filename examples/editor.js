@@ -244,9 +244,9 @@ function drawSliceTree(tree)
 // a circle with its half-degree, around which its 2m half-edges leave at
 // regular angles, in the order of the sides of the face: the root and the
 // steps that carry a slice in orange, the twigs in dark red, the leaflets
-// (empty slices) as short blue lines. The squares on the edges are white,
-// except light blue between two vertices of an arrow tree, grey before a
-// face and pink before a special face (of degree 2b).
+// (empty slices) as short blue lines. The squares on the edges are all
+// alike (the way into a face and the ways out of it are of the same
+// nature), the one of the base being larger.
 // The vertex of a face is placed at the point of the face which is furthest
 // from its boundary, among the centres of the triangles of a triangulation.
 // treeLayer is dropped as soon as the map changes.
@@ -396,16 +396,25 @@ function placeFaceVertex(entry)
 	entry.pos = best;
 	entry.clearance = bestClearance;
 	entry.reach = Math.max(0.12,Math.min(0.45,0.6*bestClearance));
-	// regular angles, turned so as to face the sides as well as possible
-	var n = entry.sides.length, sumSin = 0, sumCos = 0;
-	entry.sides.forEach(function(side,k){
+	var n = entry.sides.length;
+	entry.sides.forEach(function(side){
 		side.half = halfEdge(side.oe);
-		var to = side.half.middle.minus(best);
-		var delta = Math.atan2(to.y,to.x) - 2*Math.PI*k/n;
-		sumSin += Math.sin(delta);
-		sumCos += Math.cos(delta);
 	});
-	entry.angle = Math.atan2(sumSin,sumCos);
+	if( !entry.angles )
+	{
+		// start from regular angles, turned so as to face the sides as
+		// well as possible
+		var sumSin = 0, sumCos = 0;
+		entry.sides.forEach(function(side,k){
+			var to = side.half.middle.minus(best);
+			var delta = Math.atan2(to.y,to.x) - 2*Math.PI*k/n;
+			sumSin += Math.sin(delta);
+			sumCos += Math.cos(delta);
+		});
+		entry.angles = entry.sides.map(function(side,k){
+			return Math.atan2(sumSin,sumCos) + 2*Math.PI*k/n;
+		});
+	}
 	// triangles on each side of each diagonal, and behind each boundary edge
 	var across = {};
 	function key(i,j){ return i < j ? i + "," + j : j + "," + i; }
@@ -445,8 +454,6 @@ function placeFaceVertex(entry)
 	// routes never follow the same path nor cross.
 	var crossings = {};
 	entry.sides.forEach(function(side,k){
-		var angle = entry.angle + 2*Math.PI*k/n;
-		side.out = new Vec2(Math.cos(angle),Math.sin(angle));
 		side.crossed = [];
 		if( side.kind == "e" )
 		{
@@ -480,6 +487,50 @@ function placeFaceVertex(entry)
 				.mult((r+1)/(list.length+1)));
 		});
 	}
+	// A small system of springs for the angles at which the half-edges
+	// leave the vertex: each one is pulled towards the direction of the
+	// first point of its route (the leaflets have none), neighbours are
+	// pushed towards equal spacing, and the order around the vertex is
+	// kept, with a minimal gap between two neighbours.
+	var angles = entry.angles, minGap = 0.45*2*Math.PI/n;
+	var wanted = entry.sides.map(function(side){
+		if( side.kind == "e" )
+		{
+			return null;
+		}
+		var to = (side.crossed.length > 0 ? side.crossed[0].point :
+			side.half.middle).minus(best);
+		return Math.atan2(to.y,to.x);
+	});
+	for(var iteration=0;iteration<6 && n > 1;iteration++)
+	{
+		var moved = angles.map(function(angle,k){
+			var next = k == n-1 ? angles[0] + 2*Math.PI : angles[k+1];
+			var previous = k == 0 ? angles[n-1] - 2*Math.PI : angles[k-1];
+			var force = 0.3*((next-angle) - (angle-previous));
+			if( wanted[k] !== null )
+			{
+				var turn = wanted[k] - angle;
+				turn -= 2*Math.PI*Math.round(turn/(2*Math.PI));
+				force += 0.5*turn;
+			}
+			return angle + 0.3*force;
+		});
+		for(var k=1;k<n;k++)
+		{
+			moved[k] = Math.max(moved[k],moved[k-1] + minGap);
+		}
+		moved[n-1] = Math.min(moved[n-1],moved[0] + 2*Math.PI - minGap);
+		for(var k=n-2;k>=1;k--)
+		{
+			moved[k] = Math.min(moved[k],moved[k+1] - minGap);
+		}
+		angles = moved;
+	}
+	entry.angles = angles;
+	entry.sides.forEach(function(side,k){
+		side.out = new Vec2(Math.cos(angles[k]),Math.sin(angles[k]));
+	});
 	// The route of a side is resampled to a fixed number of points, which
 	// follow their new places progressively: a change in the triangulation
 	// then bends the route instead of making it jump.
