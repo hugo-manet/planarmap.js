@@ -264,10 +264,18 @@ CMap.segmentInPolygon = function(coor,line,checkinpolygon,mindist){
 		triangulate it
 */
 CMap.triangulatePolygon = function(coor){
+	return CMap.triangulatePolygonFull(coor).diag;
+}
+/*
+	Same, but also returns the triangles (triples of indices of coor) and
+	whether the triangulation is complete.
+*/
+CMap.triangulatePolygonFull = function(coor){
 	// Use a naive ear cutting algorithm
 	var c = coor.map(function(x){return x;});
 	var ids = coor.map(function(x,i){return i;});
 	var diag = [];
+	var triangles = [];
 	var cur = 0;
 	// Number of corners tried since the last ear was cut. If we went all
 	// the way around without finding an ear there is none (polygon not
@@ -279,6 +287,7 @@ CMap.triangulatePolygon = function(coor){
 		if( c[prevnext[0]] != c[prevnext[1]] && CMap.isProperDiagonal(c, prevnext) )
 		{
 			diag.push([ids[prevnext[0]],ids[prevnext[1]]]);
+			triangles.push([ids[prevnext[0]],ids[cur],ids[prevnext[1]]]);
 			c.splice(cur,1);
 			ids.splice(cur,1);
 			if( prevnext[1] == 0 )
@@ -297,19 +306,141 @@ CMap.triangulatePolygon = function(coor){
 			}
 		}
 	}
-	return diag;
+	if( c.length == 3 )
+	{
+		triangles.push(ids.slice());
+	}
+	return {diag: diag, triangles: triangles, complete: c.length <= 3};
 }
 
+/*
+	Path from corner cornerIds[0] to corner cornerIds[1] (indices of coor)
+	inside the polygon; returns the intermediate points only.
+	
+	The path follows the "sleeve" of triangles joining the two corners in a
+	triangulation, through the midpoints of the diagonals it crosses. Two
+	consecutive such points lie in a common triangle, so this path always
+	exists and stays inside the polygon. It is then shortened wherever a
+	shortcut is clearly admissible.
+*/
 CMap.findPathInPolygon = function(coor,cornerIds)
 {
 	if( coor.length == 3 )
 	{
 		return [coor[0].plus(coor[1]).plus(coor[2]).divide(3)];
 	}
+	var a = cornerIds[0], b = cornerIds[1];
+	var tri = CMap.triangulatePolygonFull(coor);
+	if( !tri.complete || a == b )
+	{
+		return CMap.findPathInPolygonByVisibility(coor,cornerIds,tri.diag);
+	}
 	
-	// Take the midpoints of the diagonals of a triangulation
-	// of the polygon to be the possible way points. 
-	var pt = CMap.triangulatePolygon(coor).map(function(d){
+	// dual graph of the triangulation
+	var byDiagonal = {};
+	function key(i,j){ return i < j ? i + "," + j : j + "," + i; }
+	tri.diag.forEach(function(d){ byDiagonal[key(d[0],d[1])] = []; });
+	tri.triangles.forEach(function(t,ti){
+		for(var k=0;k<3;k++)
+		{
+			var dk = key(t[k],t[(k+1)%3]);
+			if( dk in byDiagonal ) byDiagonal[dk].push(ti);
+		}
+	});
+	// breadth-first search from the triangles at corner a to one at corner b
+	var parent = {}, via = {}, queue = [], goal = -1;
+	tri.triangles.forEach(function(t,ti){
+		if( t.indexOf(a) >= 0 )
+		{
+			parent[ti] = -1;
+			queue.push(ti);
+		}
+	});
+	for(var q=0;q<queue.length && goal < 0;q++)
+	{
+		var ti = queue[q], t = tri.triangles[ti];
+		if( t.indexOf(b) >= 0 )
+		{
+			goal = ti;
+			break;
+		}
+		for(var k=0;k<3;k++)
+		{
+			var dk = key(t[k],t[(k+1)%3]);
+			(byDiagonal[dk] || []).forEach(function(tj){
+				if( !(tj in parent) )
+				{
+					parent[tj] = ti;
+					via[tj] = [t[k],t[(k+1)%3]];
+					queue.push(tj);
+				}
+			});
+		}
+	}
+	if( goal < 0 )
+	{
+		return CMap.findPathInPolygonByVisibility(coor,cornerIds,tri.diag);
+	}
+	var path = [];
+	for(var ti = goal; parent[ti] >= 0; ti = parent[ti])
+	{
+		path.unshift(coor[via[ti][0]].copy().addVec(coor[via[ti][1]]).mult(0.5));
+	}
+	if( path.length == 0 )
+	{
+		// Both corners are in the same triangle.
+		var next = (a+1)%coor.length, prev = (a+coor.length-1)%coor.length;
+		if( b == next || b == prev )
+		{
+			// They are joined by a side of the polygon: a straight line
+			// would be drawn on top of it, so bend through the triangle.
+			var t = tri.triangles[goal];
+			return [coor[t[0]].plus(coor[t[1]]).plus(coor[t[2]]).divide(3)];
+		}
+		return [];
+	}
+	
+	// Shorten: from each point jump to the furthest visible later point.
+	var pts = [coor[a]].concat(path,[coor[b]]);
+	var last = pts.length-1;
+	function visible(i,j)
+	{
+		if( i == 0 && j == last ) 
+		{
+			// never replace the whole path by the straight line, unless
+			// it is a proper diagonal
+			return CMap.isProperDiagonal(coor,[a,b],0.001);
+		}
+		return (i != 0 || CMap.isIngoingDirection(coor,a,pts[j]))
+			&& (j != last || CMap.isIngoingDirection(coor,b,pts[i]))
+			&& CMap.segmentInPolygon(coor,[pts[i],pts[j]],false);
+	}
+	var shortened = [];
+	var i = 0;
+	while( i < last )
+	{
+		var j = last;
+		while( j > i+1 && !visible(i,j) )
+		{
+			j--;
+		}
+		if( j < last )
+		{
+			shortened.push(pts[j]);
+		}
+		i = j;
+	}
+	return shortened;
+}
+
+/*
+	Former implementation, kept as a fallback when the triangulation is
+	incomplete: breadth-first search among the midpoints of the diagonals,
+	joining those that see each other.
+*/
+CMap.findPathInPolygonByVisibility = function(coor,cornerIds,diag)
+{
+	var pt = diag.map(function(d){
 		return coor[d[0]].copy().addVec(coor[d[1]]).mult(0.5);
 	});
 	pt.splice(0,0,coor[cornerIds[1]],coor[cornerIds[0]]);
@@ -337,6 +468,11 @@ CMap.findPathInPolygon = function(coor,cornerIds)
 		{
 			break;
 		}
+	}
+	if( !(1 in parent) )
+	{
+		console.warn("CMap.findPathInPolygon: no path found, " +
+			"the new edge is drawn as a straight line");
 	}
 	var path = [];
 	var cur = parent[1];
