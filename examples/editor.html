@@ -35,6 +35,25 @@ html, body {
 	pointer-events: none;
 	z-index: 10;
 }
+#profiles {
+	position: fixed;
+	left: 400px;
+	right: 240px;
+	bottom: 6px;
+	max-height: 30%;
+	overflow: auto;
+	padding: 4px 8px;
+	font-family: sans-serif;
+	font-size: 11px;
+	color: #404040;
+	background: rgba(255,255,255,0.9);
+	border: 1px solid #c0c0c0;
+	border-radius: 3px;
+	z-index: 9;
+}
+#profiles:empty { display: none; }
+#profiles .profile { display: inline-block; margin: 2px 8px 2px 0; text-align: center; }
+#profiles svg { display: block; }
 #fpsindicator.busy { color: #a06000; }
 #fpsindicator.overloaded { color: #b02020; }
 svg path.edge {
@@ -299,6 +318,7 @@ input.color {
 <script src="../src/planarmap.js?037"></script>
 <script src="../src/view.js?037"></script>
 <script src="../src/algorithms.js?037"></script>
+<script src="../src/profiles.js"></script>
 <script src="../src/controlpanel.js?037"></script>
 <script src="./data/planarmapexamples.js"></script>
 <script src="../thirdparty/crowbar/svg-crowbar.js"></script>
