@@ -416,43 +416,106 @@ function placeFaceVertex(entry)
 			(across[name] = across[name] || []).push(ti);
 		}
 	});
+	// breadth-first search in the triangulation from the triangle of the vertex
+	var parent = {}, via = {}, queue = [];
+	if( home >= 0 && triangulation.complete )
+	{
+		parent[home] = -1;
+		queue.push(home);
+	}
+	for(var i=0;i<queue.length;i++)
+	{
+		var t = triangles[queue[i]];
+		for(var e=0;e<3;e++)
+		{
+			var pair = [t[e],t[(e+1)%3]];
+			(across[key(pair[0],pair[1])] || []).forEach(function(tj){
+				if( !(tj in parent) )
+				{
+					parent[tj] = queue[i];
+					via[tj] = pair;
+					queue.push(tj);
+				}
+			});
+		}
+	}
+	// Diagonals crossed by the route to each side. The routes that cross a
+	// same diagonal all go to the part of the boundary beyond it: they are
+	// spread along the diagonal in the order of their sides, so that two
+	// routes never follow the same path nor cross.
+	var crossings = {};
 	entry.sides.forEach(function(side,k){
 		var angle = entry.angle + 2*Math.PI*k/n;
 		side.out = new Vec2(Math.cos(angle),Math.sin(angle));
-		var route = [best,best.plus(side.out.copy().mult(entry.reach))];
+		side.crossed = [];
+		if( side.kind == "e" )
+		{
+			return;
+		}
 		// boundary segment of the polygon which contains the middle
 		var index = firstIndex[k] + side.half.points.length - 2;
 		var target = (across[key(index,(index+1)%size)] || [])[0];
-		if( home >= 0 && target !== undefined && triangulation.complete )
+		for(var ti=target;ti in parent && parent[ti] >= 0;ti=parent[ti])
 		{
-			// breadth-first search from the triangle of the vertex
-			var parent = {}, via = {}, queue = [home];
-			parent[home] = -1;
-			for(var i=0;i<queue.length && !(target in parent);i++)
-			{
-				var t = triangles[queue[i]];
-				for(var e=0;e<3;e++)
-				{
-					var pair = [t[e],t[(e+1)%3]];
-					(across[key(pair[0],pair[1])] || []).forEach(function(tj){
-						if( !(tj in parent) )
-						{
-							parent[tj] = queue[i];
-							via[tj] = pair;
-							queue.push(tj);
-						}
-					});
-				}
-			}
-			var crossed = [];
-			for(var ti=target;ti in parent && parent[ti] >= 0;ti=parent[ti])
-			{
-				crossed.unshift(coor[via[ti][0]].plus(coor[via[ti][1]]).mult(0.5));
-			}
-			route = route.concat(crossed);
+			var low = Math.min(via[ti][0],via[ti][1]),
+				high = Math.max(via[ti][0],via[ti][1]);
+			var name = low + "," + high;
+			// rank along the boundary, from the end of the diagonal where
+			// the part beyond it starts
+			var inside = index >= low && index < high;
+			var crossing = {from: inside ? low : high, to: inside ? high : low,
+				rank: inside ? index - low : (index - high + size) % size,
+				point: null};
+			(crossings[name] = crossings[name] || []).push(crossing);
+			side.crossed.unshift(crossing);
 		}
-		route.push(side.half.middle);
-		side.route = route;
+	});
+	for(var name in crossings)
+	{
+		var list = crossings[name];
+		list.sort(function(x,y){ return x.rank - y.rank; });
+		list.forEach(function(crossing,r){
+			crossing.point = coor[crossing.from].plus(
+				coor[crossing.to].minus(coor[crossing.from])
+				.mult((r+1)/(list.length+1)));
+		});
+	}
+	// The route of a side is resampled to a fixed number of points, which
+	// follow their new places progressively: a change in the triangulation
+	// then bends the route instead of making it jump.
+	var samples = 14;
+	entry.sides.forEach(function(side){
+		if( side.kind == "e" )
+		{
+			return;
+		}
+		var route = [best,best.plus(side.out.copy().mult(entry.reach))]
+			.concat(side.crossed.map(function(c){ return c.point; }),
+				[side.half.middle]);
+		var lengths = [0];
+		for(var i=1;i<route.length;i++)
+		{
+			lengths.push(lengths[i-1] + route[i].distance(route[i-1]));
+		}
+		var total = lengths[lengths.length-1] || 1, target = [], seg = 1;
+		for(var s=0;s<samples;s++)
+		{
+			var at = total*s/(samples-1);
+			while( seg < route.length-1 && lengths[seg] < at ) seg++;
+			var span = lengths[seg] - lengths[seg-1];
+			target.push(route[seg-1].plus(route[seg].minus(route[seg-1])
+				.mult(span > 0 ? (at-lengths[seg-1])/span : 0)));
+		}
+		if( !side.route )
+		{
+			side.route = target;
+		} else
+		{
+			side.route = side.route.map(function(p,s){
+				var rate = s == 0 || s == samples-1 ? 1 : 0.35;
+				return p.plus(target[s].minus(p).mult(rate));
+			});
+		}
 	});
 }
 // A smooth curve through a list of points (Catmull-Rom), as an SVG path
