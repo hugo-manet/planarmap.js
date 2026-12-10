@@ -735,10 +735,22 @@ CMap.drawAbstractMap = function(planarmap,amap){
 // In the result each face also has a field "face" (the
 // CMap.Face) and a field "corners" (the oriented edges of the face starting
 // at V_0, ..., V_{2m-1}).
-CMap.sliceProfiles = function(planarmap,base,apexNode){
+//
+// If cutFace is given, the two ends of the base are at the same distance
+// from the apex and the map was cut along the leftmost geodesics from both
+// of them, cutFace being the face created by the cut: there is a slice on
+// each side of the base. Both are decomposed, and tree.root is
+// {comp: 0, parts: [first face of one, first face of the other]}.
+CMap.sliceProfiles = function(planarmap,base,apexNode,cutFace){
 	"use strict";
 	var label = "distancefromsliceapex";
-	CMap.graphDistance(planarmap,apexNode,label);
+	if( !cutFace )
+	{
+		CMap.graphDistance(planarmap,apexNode,label);
+	}
+	// Otherwise the distances stored by CMap.slice before the cut are used:
+	// the node where the two geodesics merge has been split, so that the
+	// distances to apexNode in the cut map are no longer the right ones.
 	function dist(node){ return node.attr[label]; }
 	var tree = {root: 0, faces: []};
 	// Bases of the slice being decomposed and of the slices that contain
@@ -815,6 +827,34 @@ CMap.sliceProfiles = function(planarmap,base,apexNode){
 		excluded.pop();
 		return index;
 	}
-	decompose(base,base.reverse());
+	if( !cutFace )
+	{
+		decompose(base,base.reverse());
+		return tree;
+	}
+	// On each side, the boundary of the slice starts at the end of the base
+	// with the side of the cut which leaves from there.
+	function along(node)
+	{
+		return cutFace.edges.filter(function(oe){
+			return oe.start() == node;
+		})[0].reverse();
+	}
+	// The other side of the cut at that node belongs to the other slice
+	// and must not be used.
+	function across(node)
+	{
+		return cutFace.edges.filter(function(oe){
+			return oe.end() == node;
+		})[0].edge;
+	}
+	excluded.push(across(base.start()));
+	decompose(base,along(base.start()));
+	excluded.pop();
+	var second = tree.faces.length;
+	excluded.push(across(base.end()));
+	decompose(base.reverse(),along(base.end()));
+	excluded.pop();
+	tree.root = {comp: 0, sizes: [0,0], parts: [0,second]};
 	return tree;
 }
