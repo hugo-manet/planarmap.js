@@ -743,6 +743,56 @@ function treeLayerOption(x)
 	};
 })();
 
+// Add a joint to each selected edge (or to the edge of each selected
+// corner), in the middle of its longest segment, and bend the edge there
+// towards the side which lowers the energy of the layout most without
+// creating a crossing. The layout removes a joint again once the edge has
+// straightened. Useful when an edge is stuck on the wrong side of another.
+function bendEdges()
+{
+	var selection = view.getSelection();
+	var edges = selection.edges.concat(
+		selection.corners.map(function(c){ return c.edge; }));
+	edges.forEach(function(edge){
+		var points = CMap.getVerticesOnEdge(edge.getOriented(),true,true)
+			.map(function(v){ return v.pos; });
+		var longest = 1;
+		for(var i=2;i<points.length;i++)
+		{
+			if( points[i].distance(points[i-1]) >
+				points[longest].distance(points[longest-1]) ) longest = i;
+		}
+		var from = points[longest-1], to = points[longest];
+		var middle = from.plus(to).mult(0.5);
+		var normal = to.minus(from).rotate90().mult(0.2);
+		var joint = new CMap.AuxiliaryVertex(middle.copy());
+		edge.layout.vert.splice(longest-1,0,joint);
+		var best = null, bestEnergy = Infinity;
+		[1,-1].forEach(function(sign){
+			joint.pos = middle.plus(normal.copy().mult(sign));
+			if( !CMap.planarMapIsNonSimple(planarmap) )
+			{
+				var energy = force.energy(false);
+				if( energy < bestEnergy )
+				{
+					bestEnergy = energy;
+					best = joint.pos;
+				}
+			}
+		});
+		if( best === null )
+		{
+			edge.layout.vert.splice(longest-1,1); // no room on either side
+		} else
+		{
+			joint.pos = best;
+		}
+	});
+	view.updateLayers();
+	view.updatePositions();
+	force.resume();
+}
+
 // Forget the slice currently marked in the map: classes of its base, apex
 // and boundaries, colours given to its faces, profiles and decorated tree.
 function clearSliceMarks()
@@ -837,6 +887,23 @@ function showProfiles(tree)
 				.style("stroke-dasharray",letter == "d" ? "3,2" : null)
 				.append("title").text(child !== null ? describe(child) :
 					letter == "e" ? "empty slice" : "trivial slice");
+			// wide invisible line over the step: hovering it shows in the
+			// map the side of the face it stands for
+			svg.append("line")
+				.attr("x1",margin + dx*step)
+				.attr("y1",margin + dy*(max-heights[step]))
+				.attr("x2",margin + dx*(step+1))
+				.attr("y2",margin + dy*(max-heights[step+1]))
+				.style("stroke","#000000").style("stroke-opacity",0)
+				.style("stroke-width",9)
+				.on("mouseover",function(){
+					swapHighlight = tree.sideEdge ? [tree.sideEdge(f,step)] : [];
+					updateSwapHighlight();
+				})
+				.on("mouseout",function(){
+					swapHighlight = [];
+					updateSwapHighlight();
+				});
 		});
 		// A click on a joint of the profile exchanges the two steps around
 		// it, with whatever they carry, and the slice is glued again. The
@@ -883,7 +950,11 @@ function showProfiles(tree)
 					drawSliceTree(tree);
 				});
 		});
-		div.append("span").text("degree " + 2*face.m);
+		// degree of the face and tilt of the slice of which it is the
+		// base face (where its profile ends)
+		var special = face.word.length == 0;
+		div.append("span").text("d:" + (special ? 2*face.m : face.word.length+1)
+			+ ",t:" + (special ? 2*face.m-1 : heights[heights.length-1]));
 	});
 }
 
@@ -1479,6 +1550,9 @@ d3.select("body").on("keydown",function(){
 		case "k":
 			closeSlice();
 			break;
+		case "b":
+			bendEdges();
+			break;
 		case "m":
 			toggleMarker();
 			break;
@@ -1869,12 +1943,13 @@ function splitVertexOrEdge()
 function sliceMap()
 {
 	var selection = view.getSelection();
+	// the base is the selected edge, or the edge of the selected corner
 	if( selection.faces.length == 0 &&
 		selection.nodes.length == 1 &&
-		selection.edges.length == 1 &&
-		selection.corners.length == 0 )
+		selection.edges.length + selection.corners.length == 1 )
 	{
-		var baseEdge = selection.edges[0];
+		var baseEdge = selection.edges.length == 1 ?
+			selection.edges[0] : selection.corners[0].edge;
 		var apexNode = selection.nodes[0];
 		var open = d3.event.shiftKey;
 		addStateToUndoHistory();
