@@ -21,6 +21,22 @@ html, body {
 #arrowend, #arrowstart {
 	fill: context-stroke;
 }
+#fpsindicator {
+	position: fixed;
+	right: 6px;
+	bottom: 6px;
+	padding: 2px 6px;
+	font-family: monospace;
+	font-size: 11px;
+	color: #404040;
+	background: rgba(255,255,255,0.8);
+	border: 1px solid #c0c0c0;
+	border-radius: 3px;
+	pointer-events: none;
+	z-index: 10;
+}
+#fpsindicator.busy { color: #a06000; }
+#fpsindicator.overloaded { color: #b02020; }
 svg path.edge {
 	stroke: #404040;
 	stroke-width: 1;

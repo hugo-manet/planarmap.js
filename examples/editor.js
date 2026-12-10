@@ -26,6 +26,26 @@ var force = CMap.force(planarmap)
 	.resume();
 layoutupdater.onChange(function(){ force.resume() });
 
+// Load indicator of the force layout, in a corner of the page
+(function(){
+	var indicator = d3.select("body").append("div").attr("id","fpsindicator");
+	setInterval(function(){
+		var s = force.stats();
+		var text = !force.enabled() ? "physics off" :
+			!s.running ? "physics idle" :
+			s.rate.toFixed(0) + " updates/s, " + s.tickMs.toFixed(1) + " ms each";
+		if( s.rejected > 0 )
+		{
+			text += " | " + s.rejected + " rejected";
+		}
+		// fraction of the time spent in the physics
+		var load = s.running ? s.rate * s.tickMs / 1000 : 0;
+		indicator.text(text)
+			.classed("busy", load > 0.5)
+			.classed("overloaded", s.running && s.tickMs > 50);
+	},500);
+})();
+
 var control = CMap.ControlPanel(".panelcontainer");
 
 var filepanel = control.addPanel("file","File",false,function(){});
@@ -193,6 +213,8 @@ control.addPanel("forcelayout","Force layout",
 		force.initialStepsize, 0.0005, 0.03, 0.0005)
 	.addSlider("Lower threshold","lowerthreshold",
 		force.lowerThreshold, 0.0, 0.2, 0.005)	
+	.addSlider("Max updates per second","maxrate",
+		force.maxRate, 1, 60, 1)
 		;	
 
 function getAllClasses(map) {

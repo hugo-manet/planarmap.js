@@ -42,7 +42,48 @@ CMap.force = function (map){
 	// and how many of them are tolerated before the simulation stops.
 	var rejectedInARow = 0;
 	var maxRejectedInARow = 20;
+	// Resource limiting: at most maxRate updates per second are performed
+	// by the timer (d3.timer itself fires about 60 times per second).
+	var maxRate = 60;
+	var lastTickTime = -Infinity;
+	// Measurements over a sliding window of half a second, for a load
+	// indicator (see force.stats).
+	var stats = {rate: 0, tickMs: 0, running: false, rejected: 0,
+		windowStart: 0, windowTicks: 0, windowMs: 0};
+	function now() {
+		return (typeof performance !== 'undefined' && performance.now) ?
+			performance.now() : Date.now();
+	}
+	function recordTick(start) {
+		var t = now();
+		stats.windowTicks++;
+		stats.windowMs += t - start;
+		if( t - stats.windowStart >= 500 )
+		{
+			stats.rate = 1000 * stats.windowTicks / (t - stats.windowStart);
+			stats.tickMs = stats.windowMs / stats.windowTicks;
+			stats.windowStart = t;
+			stats.windowTicks = 0;
+			stats.windowMs = 0;
+		}
+	}
 	
+	force.maxRate = function(x) {
+		if (!arguments.length) return maxRate;
+		maxRate = x;
+		return force;
+	};
+	// rate: updates per second; tickMs: duration of one update;
+	// rejected: number of updates for which no admissible step was found.
+	force.stats = function() {
+		if( now() - stats.windowStart > 2000 )
+		{
+			// nothing happened for a while
+			stats.rate = 0;
+		}
+		stats.running = running;
+		return stats;
+	};
 	force.enabled = function(x) {
 		if(!arguments.length) return enabled;
 		if( !x && running )
@@ -318,7 +359,16 @@ CMap.force = function (map){
 			numrunning--;
 			return true;
 		}
-		if( physicsStep() !== "ok" )
+		var tickStart = now();
+		if( tickStart - lastTickTime < 1000 / maxRate - 1 )
+		{
+			// too early: wait for a later frame
+			return false;
+		}
+		lastTickTime = tickStart;
+		var result = physicsStep();
+		recordTick(tickStart);
+		if( result !== "ok" )
 		{
 			force.stop();
 			numrunning--;
@@ -432,6 +482,7 @@ CMap.force = function (map){
 				CMap.forEachVertex(planarmap,function(n){
 					n.pos = n.oldpos.copy();
 				});
+				stats.rejected++;
 				rejectedInARow++;
 				if( rejectedInARow >= maxRejectedInARow )
 				{
