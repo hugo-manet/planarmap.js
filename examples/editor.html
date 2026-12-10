@@ -35,25 +35,46 @@ html, body {
 	pointer-events: none;
 	z-index: 10;
 }
+svg g.treeLayer * {
+	pointer-events: none;
+}
 svg g.treeLayer path {
 	fill: none;
-	pointer-events: none;
+	stroke: #f08a00;
+	stroke-width: 1;
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
-svg g.treeLayer path.primal {
-	stroke: #7a1fa2;
-	stroke-width: 1.1;
-}
-svg g.treeLayer path.dual {
-	stroke: #505050;
-	stroke-width: 0.5;
-	stroke-dasharray: 2,1.5;
+svg g.treeLayer path.twig {
+	stroke: #8b1a1a;
 }
 svg g.treeLayer path.leaflet {
-	stroke: #1a9a3a;
+	stroke: #1030e0;
+	stroke-width: 1.2;
+}
+svg g.treeLayer rect.square {
+	fill: #ffffff;
+	stroke: #202020;
+	stroke-width: 0.5;
+}
+svg g.treeLayer rect.square.bioriented { fill: #a8d8ff; }
+svg g.treeLayer rect.square.regular { fill: #b8b8b8; }
+svg g.treeLayer rect.square.special { fill: #ffb0d0; }
+svg g.treeLayer circle.facevertex {
+	fill: #ffe2b8;
+	stroke: #f08a00;
 	stroke-width: 0.8;
 }
+svg g.treeLayer text.facelabel {
+	font-family: sans-serif;
+	font-size: 4px;
+	text-anchor: middle;
+	fill: #202020;
+}
+/* under the tree layer the map is drawn in pale colours */
+svg.treeactive g.faceLayer { opacity: 0.4; }
+svg.treeactive g.edgeLayer { opacity: 0.3; }
+svg.treeactive g.nodeLayer { opacity: 0.75; }
 a.articlelink {
 	float: right;
 	margin-right: 4px;
@@ -94,9 +115,9 @@ svg path.edge {
 	fill: none;
 }
 svg path.edge.selected {
-	stroke: #ff8c00 !important;
+	stroke: #e600a8 !important;
 	stroke-width: 3 !important;
-	filter: drop-shadow(0 0 1.5px #ff8c00);
+	filter: drop-shadow(0 0 1.5px #e600a8);
 	fill: none;
 }
 svg path.edge.dualedge {

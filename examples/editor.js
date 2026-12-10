@@ -238,18 +238,24 @@ function drawSliceTree(tree)
 }
 
 // Layer drawn over the map: the decorated tree of the slice that has just
-// been generated. Its vertices are the nodes of the map, the middles of
-// its edges and the centres of its faces. The arrow trees are the half-edges
-// carrying arrows (as many chevrons as arrows, pointing away from their
-// vertex); a half-edge without arrow belongs to a twig. Dashed lines join
-// each face to its base, to its twigs and to the steps that carry a slice;
-// the short green lines are its leaflets (empty slices).
-// treeLayer is {items: [...], numEdges: number of edges of the map when it
-// was built}; it is dropped as soon as the map changes.
+// been generated, with the conventions of the figures of the article. The
+// edges of the tree are orange; a half-edge of an arrow tree carries one
+// chevron per arrow, pointing away from its vertex. Each face has a vertex,
+// a circle with its half-degree, around which its 2m half-edges leave at
+// regular angles, in the order of the sides of the face: the root and the
+// steps that carry a slice in orange, the twigs in dark red, the leaflets
+// (empty slices) as short blue lines. The squares on the edges are white,
+// except light blue between two vertices of an arrow tree, grey before a
+// face and pink before a special face (of degree 2b).
+// The vertex of a face is placed at the point of the face which is furthest
+// from its boundary, among the centres of the triangles of a triangulation.
+// treeLayer is dropped as soon as the map changes.
 var treeLayer = null, showTreeLayer = true;
 function buildTreeLayer(tree,slice,drawing)
 {
-	var b = tree.b || 0, items = [];
+	var b = tree.b || 0;
+	var layer = {faces: [], primals: [], squares: [],
+		numEdges: planarmap.numEdges()};
 	function fromNode(d,v)
 	{
 		return drawing.orientedEdge[slice.org[d] == v ? d : slice.twin[d]];
@@ -257,26 +263,24 @@ function buildTreeLayer(tree,slice,drawing)
 	function faceItems(f)
 	{
 		var face = tree.faces[f], first = slice.firstDart[f];
-		var drawn = drawing.orientedEdge[first].left();
-		items.push({type: "dual", face: drawn, oe: drawing.orientedEdge[first]});
-		for(var k=1;k<2*face.m;k++)
+		var entry = {face: drawing.orientedEdge[first].left(), m: face.m,
+			sides: [], pos: null};
+		layer.faces.push(entry);
+		for(var k=0;k<2*face.m;k++)
 		{
-			var d = first+k, step = 2*face.m-k-1;
-			var letter = face.m == b ? "e" : face.word[step];
-			var oe = drawing.orientedEdge[d];
-			if( letter == "e" )
+			var step = 2*face.m-k-1, oe = drawing.orientedEdge[first+k];
+			var letter = k == 0 ? "root" : face.m == b ? "e" : face.word[step];
+			entry.sides.push({kind: letter, oe: oe});
+			if( letter == "d" )
 			{
-				items.push({type: "leaflet", face: drawn, oe: oe});
-			} else
+				layer.squares.push({oe: oe, kind: "twig"});
+				layer.primals.push({oe: oe, arrows: 0, twig: true});
+			} else if( letter == "a" )
 			{
-				items.push({type: "dual", face: drawn, oe: oe});
-				if( letter == "d" )
-				{
-					items.push({type: "primal", oe: oe, arrows: 0});
-				} else
-				{
-					sliceItems(face.children[step]);
-				}
+				var child = face.children[step];
+				var direct = typeof child == "number" || "angle" in child;
+				layer.squares.push({oe: oe, kind: direct ? "plain" : "regular"});
+				sliceItems(child);
 			}
 		}
 	}
@@ -287,18 +291,183 @@ function buildTreeLayer(tree,slice,drawing)
 			faceItems(typeof node == "number" ? node : node.angle);
 			return;
 		}
-		items.push({type: "primal", arrows: b-node.comp,
+		layer.primals.push({arrows: b-node.comp,
 			oe: fromNode(node.edgeDart,node.primal)});
 		node.parts.forEach(function(part,i){
-			var d = typeof part == "number" ? slice.firstDart[part] :
-				"angle" in part ? slice.firstDart[part.angle] : part.edgeDart;
-			items.push({type: "primal", arrows: node.sizes[i],
-				oe: fromNode(d,node.primal)});
+			var isFace = typeof part == "number", isAngle = !isFace && "angle" in part;
+			var d = isFace ? slice.firstDart[part] :
+				isAngle ? slice.firstDart[part.angle] : part.edgeDart;
+			layer.primals.push({arrows: node.sizes[i], oe: fromNode(d,node.primal)});
+			layer.squares.push({oe: drawing.orientedEdge[d],
+				kind: isFace ? "regular" : isAngle ? "special" : "bioriented"});
 			sliceItems(part);
 		});
 	}
+	layer.squares.push({oe: drawing.orientedEdge[slice.base], kind: "root"});
 	sliceItems(tree.root);
-	treeLayer = {items: items, numEdges: planarmap.numEdges()};
+	treeLayer = layer;
+}
+// First half of an oriented edge as drawn: its points from the origin to
+// the middle, the middle, the unit direction there and the total length.
+function halfEdge(oe)
+{
+	var pts = CMap.getVerticesOnEdge(oe,true,true)
+		.map(function(v){ return v.pos; });
+	var length = 0;
+	for(var i=1;i<pts.length;i++) length += pts[i].distance(pts[i-1]);
+	var half = [pts[0]], togo = length/2, dir = new Vec2(1,0);
+	for(var i=1;i<pts.length && togo > 0;i++)
+	{
+		var seg = pts[i].distance(pts[i-1]);
+		if( seg > 0 ) dir = pts[i].minus(pts[i-1]).mult(1/seg);
+		half.push(seg <= togo ? pts[i] : pts[i-1].plus(dir.copy().mult(togo)));
+		togo -= seg;
+	}
+	return {points: half, middle: half[half.length-1], dir: dir, length: length};
+}
+// Place the vertex of a face of the layer and route its half-edges: its
+// position, the room around it, the angle of its first half-edge and, for
+// each side which is reached, a list of points from the vertex to the
+// middle of the side. A route first leaves in its regular direction, then
+// follows the triangles of a triangulation of the face (through the middles
+// of the diagonals it crosses), so that it stays inside the face.
+function placeFaceVertex(entry)
+{
+	// polygon of the face, side after side, and where each side starts
+	var coor = [], firstIndex = [];
+	entry.sides.forEach(function(side){
+		firstIndex.push(coor.length);
+		CMap.getVerticesOnEdge(side.oe,true,false).forEach(function(v){
+			coor.push(v.pos);
+		});
+	});
+	var size = coor.length;
+	function clearance(p)
+	{
+		var min = Infinity;
+		for(var i=0;i<size;i++)
+		{
+			var a = coor[i], c = coor[(i+1)%size];
+			if( a != c )
+			{
+				min = Math.min(min,CMap.pointSegmentDistance(p,[a,c]));
+			}
+		}
+		return min;
+	}
+	var triangulation = CMap.triangulatePolygonFull(coor);
+	var triangles = triangulation.triangles;
+	function centre(t)
+	{
+		return coor[t[0]].plus(coor[t[1]]).plus(coor[t[2]]).mult(1/3);
+	}
+	var best = null, bestClearance = -1, home = -1;
+	triangles.forEach(function(t,ti){
+		var p = centre(t), c = clearance(p);
+		if( c > bestClearance )
+		{
+			best = p;
+			bestClearance = c;
+			home = ti;
+		}
+	});
+	if( best === null )
+	{
+		best = new Vec2(0,0);
+		coor.forEach(function(p){ best.addVec(p); });
+		best.mult(1/size);
+		bestClearance = clearance(best);
+	}
+	// move smoothly from the previous position while that stays in the
+	// same triangle
+	if( entry.pos !== null && home >= 0 )
+	{
+		var q = entry.pos.plus(best.minus(entry.pos).mult(0.25));
+		var t = triangles[home];
+		function side(a,c){ return (c.x-a.x)*(q.y-a.y) - (c.y-a.y)*(q.x-a.x); }
+		var s0 = side(coor[t[0]],coor[t[1]]), s1 = side(coor[t[1]],coor[t[2]]),
+			s2 = side(coor[t[2]],coor[t[0]]);
+		if( (s0 >= 0 && s1 >= 0 && s2 >= 0) || (s0 <= 0 && s1 <= 0 && s2 <= 0) )
+		{
+			best = q;
+			bestClearance = clearance(q);
+		}
+	}
+	entry.pos = best;
+	entry.clearance = bestClearance;
+	entry.reach = Math.max(0.12,Math.min(0.45,0.6*bestClearance));
+	// regular angles, turned so as to face the sides as well as possible
+	var n = entry.sides.length, sumSin = 0, sumCos = 0;
+	entry.sides.forEach(function(side,k){
+		side.half = halfEdge(side.oe);
+		var to = side.half.middle.minus(best);
+		var delta = Math.atan2(to.y,to.x) - 2*Math.PI*k/n;
+		sumSin += Math.sin(delta);
+		sumCos += Math.cos(delta);
+	});
+	entry.angle = Math.atan2(sumSin,sumCos);
+	// triangles on each side of each diagonal, and behind each boundary edge
+	var across = {};
+	function key(i,j){ return i < j ? i + "," + j : j + "," + i; }
+	triangles.forEach(function(t,ti){
+		for(var k=0;k<3;k++)
+		{
+			var name = key(t[k],t[(k+1)%3]);
+			(across[name] = across[name] || []).push(ti);
+		}
+	});
+	entry.sides.forEach(function(side,k){
+		var angle = entry.angle + 2*Math.PI*k/n;
+		side.out = new Vec2(Math.cos(angle),Math.sin(angle));
+		var route = [best,best.plus(side.out.copy().mult(entry.reach))];
+		// boundary segment of the polygon which contains the middle
+		var index = firstIndex[k] + side.half.points.length - 2;
+		var target = (across[key(index,(index+1)%size)] || [])[0];
+		if( home >= 0 && target !== undefined && triangulation.complete )
+		{
+			// breadth-first search from the triangle of the vertex
+			var parent = {}, via = {}, queue = [home];
+			parent[home] = -1;
+			for(var i=0;i<queue.length && !(target in parent);i++)
+			{
+				var t = triangles[queue[i]];
+				for(var e=0;e<3;e++)
+				{
+					var pair = [t[e],t[(e+1)%3]];
+					(across[key(pair[0],pair[1])] || []).forEach(function(tj){
+						if( !(tj in parent) )
+						{
+							parent[tj] = queue[i];
+							via[tj] = pair;
+							queue.push(tj);
+						}
+					});
+				}
+			}
+			var crossed = [];
+			for(var ti=target;ti in parent && parent[ti] >= 0;ti=parent[ti])
+			{
+				crossed.unshift(coor[via[ti][0]].plus(coor[via[ti][1]]).mult(0.5));
+			}
+			route = route.concat(crossed);
+		}
+		route.push(side.half.middle);
+		side.route = route;
+	});
+}
+// A smooth curve through a list of points (Catmull-Rom), as an SVG path
+function smoothPath(points,point)
+{
+	var d = "M" + point(points[0]);
+	for(var i=0;i<points.length-1;i++)
+	{
+		var p0 = points[Math.max(i-1,0)], p1 = points[i], p2 = points[i+1],
+			p3 = points[Math.min(i+2,points.length-1)];
+		d += "C" + point(p1.plus(p2.minus(p0).mult(1/6)))
+			+ " " + point(p2.minus(p3.minus(p1).mult(1/6)))
+			+ " " + point(p2);
+	}
+	return d;
 }
 function updateTreeLayer()
 {
@@ -313,65 +482,94 @@ function updateTreeLayer()
 	{
 		treeLayer = null;
 	}
-	var paths = layer.selectAll("path")
-		.data(treeLayer !== null && showTreeLayer ? treeLayer.items : []);
-	paths.enter().append("path");
-	paths.exit().remove();
+	var active = treeLayer !== null && showTreeLayer;
+	// the map itself is drawn in pale colours under the tree
+	d3.select("#pmapsvg").classed("treeactive",active);
 	var scale = 20; // screen units per map unit, as in CMap.View
 	function point(p)
 	{
 		return (p.x*scale).toFixed(2) + "," + (-p.y*scale).toFixed(2);
 	}
-	paths.attr("class",function(item){ return item.type; })
+	function join(selector,tag,data)
+	{
+		var selection = layer.selectAll(selector).data(data);
+		selection.enter().append(tag).attr("class",selector.split(".")[1]);
+		selection.exit().remove();
+		return selection;
+	}
+	if( active )
+	{
+		treeLayer.faces.forEach(placeFaceVertex);
+	}
+	// half-edges of the arrow trees and of the twigs, along the edges
+	join("path.primal","path",active ? treeLayer.primals : [])
+		.classed("twig",function(item){ return !!item.twig; })
 		.attr("d",function(item){
-			// first half of the edge, from its origin to its middle
-			var pts = CMap.getVerticesOnEdge(item.oe,true,true)
-				.map(function(v){ return v.pos; });
-			var length = 0;
-			for(var i=1;i<pts.length;i++) length += pts[i].distance(pts[i-1]);
-			var half = [pts[0]], togo = length/2;
-			for(var i=1;i<pts.length && togo > 0;i++)
-			{
-				var seg = pts[i].distance(pts[i-1]);
-				half.push(seg <= togo ? pts[i] : pts[i-1].plus(
-					pts[i].minus(pts[i-1]).mult(togo/seg)));
-				togo -= seg;
-			}
-			var middle = half[half.length-1];
-			if( item.type != "primal" )
-			{
-				var centre = new Vec2(0,0);
-				item.face.edges.forEach(function(e){
-					centre.addVec(e.start().pos);
-				});
-				centre.mult(1/item.face.edges.length);
-				var to = item.type == "dual" ? middle :
-					centre.plus(middle.minus(centre).mult(0.4));
-				return "M" + point(centre) + "L" + point(to);
-			}
-			var d = "M" + half.map(point).join("L");
-			// chevrons along the half-edge
+			var h = halfEdge(item.oe);
+			var d = "M" + h.points.map(point).join("L");
 			for(var a=1;a<=item.arrows;a++)
 			{
-				var at = a*length/2/(item.arrows+1), q = half[0], dir = null;
-				for(var i=1;i<half.length;i++)
+				var at = a*h.length/2/(item.arrows+1), q = h.points[0], dir = h.dir;
+				for(var i=1;i<h.points.length;i++)
 				{
-					var seg = half[i].distance(half[i-1]);
-					dir = half[i].minus(half[i-1]).mult(1/(seg || 1));
-					if( seg >= at || i == half.length-1 )
+					var seg = h.points[i].distance(h.points[i-1]);
+					if( seg > 0 ) dir = h.points[i].minus(h.points[i-1]).mult(1/seg);
+					if( seg >= at || i == h.points.length-1 )
 					{
-						q = half[i-1].plus(dir.copy().mult(at));
+						q = h.points[i-1].plus(dir.copy().mult(at));
 						break;
 					}
 					at -= seg;
 				}
-				var size = 0.11, back = q.minus(dir.copy().mult(size));
+				var size = 0.1, back = q.minus(dir.copy().mult(size));
 				var side = dir.copy().rotate90().mult(size);
 				d += "M" + point(back.plus(side)) + "L" + point(q)
 					+ "L" + point(back.minus(side));
 			}
 			return d;
 		});
+	// half-edges around the vertices of the faces
+	var sides = [];
+	if( active )
+	{
+		treeLayer.faces.forEach(function(entry){
+			entry.sides.forEach(function(side,k){
+				sides.push({entry: entry, side: side, k: k});
+			});
+		});
+	}
+	join("path.dual","path",sides)
+		.classed("twig",function(item){ return item.side.kind == "d"; })
+		.classed("leaflet",function(item){ return item.side.kind == "e"; })
+		.attr("d",function(item){
+			var entry = item.entry;
+			if( item.side.kind == "e" )
+			{
+				return "M" + point(entry.pos) + "L" + point(entry.pos.plus(
+					item.side.out.copy().mult(entry.reach)));
+			}
+			return smoothPath(item.side.route,point);
+		});
+	// squares on the edges
+	join("rect.square","rect",active ? treeLayer.squares : [])
+		.attr("class",function(item){ return "square " + item.kind; })
+		.each(function(item){
+			var size = (item.kind == "root" ? 0.2 : 0.12)*scale;
+			var middle = halfEdge(item.oe).middle;
+			d3.select(this).attr("width",size).attr("height",size)
+				.attr("x",middle.x*scale - size/2)
+				.attr("y",-middle.y*scale - size/2);
+		});
+	// vertices of the faces, with their half-degree
+	var faces = active ? treeLayer.faces : [];
+	join("circle.facevertex","circle",faces)
+		.attr("r",0.17*scale)
+		.attr("cx",function(entry){ return entry.pos.x*scale; })
+		.attr("cy",function(entry){ return -entry.pos.y*scale; });
+	join("text.facelabel","text",faces)
+		.attr("x",function(entry){ return entry.pos.x*scale; })
+		.attr("y",function(entry){ return -entry.pos.y*scale + 1.4; })
+		.text(function(entry){ return entry.m; });
 }
 function treeLayerOption(x)
 {
