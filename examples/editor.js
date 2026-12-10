@@ -196,19 +196,12 @@ function generateRandomMap(numEdges)
 	});
 }
 
-// Replace the current map by a uniform random slice whose inner faces have
-// the given half-degrees (first draft: bipartite maps, no other constraint).
-// A proximity profile is drawn for each face together with the faces
-// attached to it, the faces are glued accordingly, and the slice is drawn
-// edge by edge. The nodes are labelled by their distance to the apex.
-function generateRandomSlice(halfDegrees,tight)
-{
-	currentSliceTight = tight;
-	drawSliceTree(CMap.randomSliceTree(halfDegrees,tight));
-}
 // The tree of faces shown in the panel, and whether it must stay tight
 var currentSliceTree = null, currentSliceTight = false;
-// Replace the current map by the slice described by a tree of faces.
+// Replace the current map by the slice described by a tree of faces (see
+// src/profiles.js): the profiles are shown in the panel, the faces are
+// glued accordingly, and the slice is drawn edge by edge. The nodes are
+// labelled by their distance to the apex.
 function drawSliceTree(tree)
 {
 	currentSliceTree = tree;
@@ -267,12 +260,25 @@ function showProfiles(tree)
 	var dx = 14, dy = 10, margin = 6;
 	// faces in depth-first order from the root
 	var order = [];
-	(function visit(f){
-		order.push(f);
-		tree.faces[f].children.forEach(function(c){
-			if( c !== null ) visit(c);
+	(function visit(node){
+		CMap.sliceTreeLeaves(node).forEach(function(f){
+			order.push(f);
+			tree.faces[f].children.forEach(function(c){
+				if( c !== null ) visit(c);
+			});
 		});
 	})(tree.root);
+	// description of what hangs on a step: the faces behind it, through
+	// the arrow tree when b >= 2
+	function describe(node)
+	{
+		if( typeof node == "number" ) return "face of degree " + 2*tree.faces[node].m;
+		if( "angle" in node ) return "face of degree " + 2*tree.faces[node.angle].m;
+		return "[" + node.parts.map(function(part,i){
+			return node.sizes[i] + " arrow" + (node.sizes[i] > 1 ? "s" : "")
+				+ ": " + describe(part);
+		}).join(", ") + "]";
+	}
 	order.forEach(function(f){
 		var face = tree.faces[f];
 		var heights = [0];
@@ -292,9 +298,12 @@ function showProfiles(tree)
 				.attr("y1",margin + dy*(max-heights[step]))
 				.attr("x2",margin + dx*(step+1))
 				.attr("y2",margin + dy*(max-heights[step+1]))
-				.style("stroke",letter == "a" ? d3.rgb(profileColour(child)).darker(1.5) : "#404040")
+				.style("stroke",letter == "a" ? d3.rgb(profileColour(
+					CMap.sliceTreeLeaves(child)[0])).darker(1.5) : "#404040")
 				.style("stroke-width",letter == "a" ? 4 : 1.2)
-				.style("stroke-dasharray",letter == "d" ? "3,2" : null);
+				.style("stroke-dasharray",letter == "d" ? "3,2" : null)
+				.append("title").text(letter == "a" ? describe(child) :
+					letter == "e" ? "empty slice" : "trivial slice");
 		});
 		// A click on a joint of the profile exchanges the two steps around
 		// it, with whatever they carry, and the slice is glued again. The
@@ -401,22 +410,7 @@ fileload.append("input").attr("type","button")
 (function(){
 	var exampleselect = filepanel.addEmpty().append("select")
 		.on("change",function(){
-			if( this.value == "randomslice" )
-			{
-				var degrees = (prompt("Degrees of the inner faces of the "
-					+ "random slice (even numbers)","4,6,4,8,4,6,4") || "")
-					.split(",").map(function(x){ return parseInt(x); });
-				if( degrees.length >= 1 && degrees.every(function(x){
-					return x >= 2 && x % 2 == 0; }) )
-				{
-					var tight = confirm("Forbid vertices of degree one "
-						+ "(tight slice)?");
-					addStateToUndoHistory();
-					view.clearSelection();
-					generateRandomSlice(degrees.map(function(x){
-						return x/2; }),tight);
-				}
-			} else if( this.value == "randommap" )
+			if( this.value == "randommap" )
 			{
 				var numEdges = parseInt(
 					prompt("Number of edges of the random map?","15"));
@@ -452,8 +446,7 @@ fileload.append("input").attr("type","button")
 		["Square grid","squaregrid"],
 		["Goldner-Harary","goldner-harary"],
 		["Dodecahedron","dodecahedron"],
-		["Random map...","randommap"],
-		["Random slice...","randomslice"]
+		["Random map...","randommap"]
 	];
 	
 	exampleselect.selectAll("option.selectoption")
@@ -569,6 +562,58 @@ function getAllClasses(map) {
 }
 
 var classes = getAllClasses(planarmap);
+// Panel "Random slice": degrees of the inner faces, irreducibility parameter
+// b, and whether vertices of degree one are forbidden. The fields keep
+// their values from one generation to the next.
+(function(){
+	var panel = control.addPanel("randomslice","Random slice",false);
+	var degreesInput = panel.addEmpty().text("Face degrees ")
+		.append("input").attr("type","text").attr("size",18)
+		.attr("pattern","\\s*[1-9]\\d*\\s*(,\\s*[1-9]\\d*\\s*)*")
+		.property("value","4,6,4,8,4,6,4");
+	var line = panel.addEmpty();
+	line.append("span").text("b ");
+	var bInput = line.append("input").attr("type","number")
+		.attr("min",0).attr("max",6).style("width","3em")
+		.property("value",0);
+	var tightInput = line.append("label").text(" tight ")
+		.append("input").attr("type","checkbox");
+	line.append("span").text(" ");
+	var message = panel.addEmpty().style("color","#ffb0a0");
+	line.append("button").text("Generate").on("click",function(){
+		var text = degreesInput.property("value");
+		var b = parseInt(bInput.property("value")) || 0;
+		var degrees = text.split(",").map(function(x){ return parseInt(x); });
+		var problem = "";
+		if( !/^\s*[1-9]\d*\s*(,\s*[1-9]\d*\s*)*$/.test(text) )
+		{
+			problem = "Expected: even numbers separated by commas.";
+		} else if( degrees.some(function(x){ return x % 2 != 0; }) )
+		{
+			problem = "The degrees must be even.";
+		} else if( b < 0 || degrees.some(function(x){ return x < 2*b; }) )
+		{
+			problem = "The degrees must be at least 2b.";
+		}
+		if( problem == "" )
+		{
+			try {
+				var tree = CMap.randomSliceTree(
+					degrees.map(function(x){ return x/2; }),
+					tightInput.property("checked"),b);
+				addStateToUndoHistory();
+				view.clearSelection();
+				currentSliceTight = tightInput.property("checked");
+				drawSliceTree(tree);
+			} catch(e) {
+				problem = "No slice with these faces.";
+			}
+		}
+		message.text(problem);
+		degreesInput.style("outline",problem == "" ? null : "2px solid #ff6040");
+	});
+})();
+
 var selectpanel = control.addPanel("select","Selection",true);
 
 selectpanel.addEmpty()
@@ -812,6 +857,13 @@ function OnColorChanged(selectedColor, colorPickerIndex) {
 }
 	
 d3.select("body").on("keydown",function(){
+	// no shortcut while typing in a field of the control panel
+	var target = d3.event.target;
+	if( target && target.tagName == "INPUT"
+		&& (target.type == "text" || target.type == "number") )
+	{
+		return;
+	}
 	// Shortcuts are identified by the name of the key rather than by its
 	// code. Letters are taken in lower case, so that Caps Lock does not
 	// disable them; Shift is tested separately where it matters.
