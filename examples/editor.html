@@ -35,6 +35,37 @@ html, body {
 	pointer-events: none;
 	z-index: 10;
 }
+svg g.treeLayer path {
+	fill: none;
+	pointer-events: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+svg g.treeLayer path.primal {
+	stroke: #7a1fa2;
+	stroke-width: 1.1;
+}
+svg g.treeLayer path.dual {
+	stroke: #505050;
+	stroke-width: 0.5;
+	stroke-dasharray: 2,1.5;
+}
+svg g.treeLayer path.leaflet {
+	stroke: #1a9a3a;
+	stroke-width: 0.8;
+}
+a.articlelink {
+	float: right;
+	margin-right: 4px;
+}
+a.articlelink svg path {
+	fill: none;
+	stroke: #e0e0e0;
+	stroke-width: 1;
+}
+a.articlelink:hover svg path {
+	stroke: #ffffff;
+}
 #profiles {
 	position: fixed;
 	left: 400px;
@@ -63,7 +94,9 @@ svg path.edge {
 	fill: none;
 }
 svg path.edge.selected {
-	stroke: #902020 !important;
+	stroke: #ff8c00 !important;
+	stroke-width: 3 !important;
+	filter: drop-shadow(0 0 1.5px #ff8c00);
 	fill: none;
 }
 svg path.edge.dualedge {

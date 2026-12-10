@@ -18,6 +18,8 @@ CMap.ControlPanel = function(containerid){
 				closed = !closed;
 				paneldiv.classed({"closed":closed});
 			});
+		// the title of the panel, e.g. to append a link to it
+		panel.header = paneldiv.select("h2");
 			
 		panel.addSlider = function(label,id,setget,min,max,step){
 			var p = paneldiv.append("p");

@@ -382,6 +382,10 @@ CMap.sliceTreeToString = function(tree,withLabels){
 	return rec(tree.root);
 }
 
+// For drawing the arrow trees, sliceFromProfiles also records in each object
+// "comp" of the tree a dart of the edge that carries it (edgeDart) and the
+// node index of its vertex (primal).
+//
 // Glue the faces of a tree of faces into a slice. The result is an abstract
 // map on darts 0, 1, ...:
 //   twin[d]  the opposite dart
@@ -423,7 +427,7 @@ CMap.sliceFromProfiles = function(tree){
 	var outerBase = next.length;
 	next.push(-1); prev.push(-1); twin.push(-1); face.push(-1);
 
-	var items = [], bioriented = [];
+	var items = [], bioriented = [], biorientedNodes = [];
 	function glue(d1,d2)
 	{
 		twin[d1] = d2;
@@ -460,6 +464,7 @@ CMap.sliceFromProfiles = function(tree){
 			faceContour(f);
 			return;
 		}
+		node.edgeDart = side;
 		node.parts.forEach(partContour);
 		items.push({bud: side});
 	}
@@ -475,6 +480,7 @@ CMap.sliceFromProfiles = function(tree){
 		}
 		var edge = bioriented.length;
 		bioriented.push([]);
+		biorientedNodes.push(node);
 		items.push({edge: edge});
 		node.parts.forEach(partContour);
 		items.push({edge: edge});
@@ -498,7 +504,8 @@ CMap.sliceFromProfiles = function(tree){
 			}
 		}
 	});
-	bioriented.forEach(function(sides){
+	bioriented.forEach(function(sides,edge){
+		biorientedNodes[edge].edgeDart = sides[0];
 		if( sides.length == 2 )
 		{
 			glue(sides[0],sides[1]);
@@ -556,6 +563,22 @@ CMap.sliceFromProfiles = function(tree){
 			numNodes++;
 		}
 	}
+	// vertices of the arrow trees
+	function locate(node,parentPrimal)
+	{
+		if( node === null || typeof node == "number" || "angle" in node )
+		{
+			return;
+		}
+		var d = node.edgeDart;
+		node.primal = parentPrimal === null || org[d] != parentPrimal ?
+			org[d] : org[twin[d]];
+		node.parts.forEach(function(part){ locate(part,node.primal); });
+	}
+	locate(tree.root,null);
+	tree.faces.forEach(function(f){
+		f.children.forEach(function(child){ locate(child,null); });
+	});
 	// Around the outer face from the base: the blue boundary up to the
 	// apex, one edge longer than the red boundary, which comes back.
 	var depth = outerCycle.length/2;
