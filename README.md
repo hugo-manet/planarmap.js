@@ -14,8 +14,8 @@ Everything below is in [the editor](https://hugo-manet.github.io/planarmap.js/ex
 - *Random map...* (list of examples): a uniform random pointed planar map with a given number of
   edges, built step by step (random tree, inverse Schaeffer bijection, Tutte's bijection).
 - **O**: makes the selected face the outer face.
-- Panel *Force layout*: shorter edges far from the outer face, *Slice upright* (on by default: apex on
-  top, base at the bottom), cap on the number of updates per second, with a load indicator in the
+- Panel *Force layout*: shorter edges far from the outer face, *Upright* (on by default: slices are drawn
+  apex on top, base at the bottom), cap on the number of updates per second, with a load indicator in the
   bottom right corner.
 
 
@@ -23,11 +23,12 @@ Everything below is in [the editor](https://hugo-manet.github.io/planarmap.js/ex
 
 - **T**, with one edge (the base) and one node (the apex) selected: marks the leftmost geodesic from
   the base to the apex and labels the nodes by their distance to the apex.
-- **Shift+T** also cuts the map open along it, into a slice. If the two ends of the base are not at
-  the same distance from the apex, the slice is then decomposed into its proximity profiles, shown at
-  the bottom of the page (b = 0 only; a side between two nodes at the same distance is a horizontal
-  step). Try it on a *Random map...* or on the example *Quadrangulation*.
-- **K** closes the slice again.
+- **Shift+T** also cuts the map open along it, into a slice. The slice is then decomposed
+  into its proximity profiles, shown at the bottom of the page (b = 0 only; a side between two nodes
+  at the same distance is a horizontal step). When both ends of the base are at the same distance from
+  the apex, there is a slice on each side of the base. Try it on a *Random map...* or on the example
+  *Quadrangulation*.
+- **K** closes the slice again (not when both ends of the base are at the same distance).
 
 **Random slices.** The panel *Random b-slice* draws a uniform random bipartite slice (ie rooted pointed map),
 with prescribed face degrees, following [this article](https://escholarship.org/uc/item/4qn653r2).
