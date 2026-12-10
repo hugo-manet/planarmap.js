@@ -300,8 +300,17 @@ CMap.inverseSchaefferBijection = function(planarmap,label){
 	return algorithm;
 }
 
-CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
+// Grow a uniform random plane tree at the end of the oriented edge rootEdge.
+// By default a tree with numEdges edges is hung on the end of rootEdge, in
+// the corner on its left. If includeRootEdge is true, rootEdge is instead
+// the first edge of the tree and numEdges-1 edges are added: starting from a
+// map made of a single edge, the result is then a uniform random rooted
+// plane tree with numEdges edges. (Hanging a uniform tree with numEdges-1
+// edges on that edge is not the same thing: the start of rootEdge is then
+// always a leaf, which favours the trees with many leaves.)
+CMap.growRandomTree = function(planarmap,rootEdge,numEdges,includeRootEdge){
 	"use strict";
+	includeRootEdge = defaultFor(includeRootEdge,false);
 	var algorithm = new CMap.steppedAlgorithm();
 	algorithm.planarmap = planarmap;
 	algorithm.curEdge = rootEdge;
@@ -327,8 +336,9 @@ CMap.growRandomTree = function(planarmap,rootEdge,numEdges){
 		}
 		return returns-1;
 	});
-	algorithm.walkindex = 1;
-	for(var i=0;i<numEdges;i++)
+	// With includeRootEdge the first up step of the walk is rootEdge itself.
+	algorithm.walkindex = includeRootEdge ? 2 : 1;
+	for(var i = includeRootEdge ? 1 : 0;i<numEdges;i++)
 	{
 		algorithm.push(function(){
 			while( this.walk[this.walkindex] < this.walk[this.walkindex-1] )
