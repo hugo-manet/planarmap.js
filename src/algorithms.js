@@ -694,7 +694,8 @@ CMap.leftmostGeodesic = function(node,incoming,label){
 // class "blueboundary". When the slice is opened, their copies get the class
 // "redboundary". These class names can be changed through the optional
 // argument classes = {blue: ..., red: ..., base: ..., apex: ...}.
-// Once all the steps have run, algorithm.sliceFace() is the new face.
+// Once all the steps have run, algorithm.sliceFace() is the new face (null
+// if nothing was cut, which happens when the base is a loop at the apex).
 CMap.slice = function(planarmap,baseEdge,apexNode,classes){
 	"use strict";
 	classes = defaultFor(classes,{});
@@ -806,9 +807,11 @@ CMap.slice = function(planarmap,baseEdge,apexNode,classes){
 			baseEdge.getOriented(false),label);
 		pathB.forEach(markBlue);
 		pathC.forEach(markBlue);
-		// part of the two paths after they have merged
+		// Part of the two paths after they have merged. When the base is
+		// a loop the two paths are the same, and all of it is common.
 		var common = [];
-		while( pathB[pathB.length-1].isEqual(pathC[pathC.length-1]) )
+		while( pathB.length > 0
+			&& pathB[pathB.length-1].isEqual(pathC[pathC.length-1]) )
 		{
 			common.unshift(pathB.pop());
 			pathC.pop();
@@ -819,22 +822,32 @@ CMap.slice = function(planarmap,baseEdge,apexNode,classes){
 		// the two corners, at the node where the paths merge, of the faces
 		// opened by the two cuts
 		var ends;
-		pushFuse(function(){
-			ends = [pathB[pathB.length-1].next(),pathC[pathC.length-1].next()];
-			return ends;
-		});
-		if( common.length > 0 )
+		if( pathB.length > 0 )
 		{
 			pushFuse(function(){
-				// that node has just been split: take the corner which
-				// is on the side of the common part
-				var end = ends[0].start() == common[0].start() ?
-					ends[0] : ends[1];
-				return [end,common[0]];
+				ends = [pathB[pathB.length-1].next(),
+					pathC[pathC.length-1].next()];
+				return ends;
 			});
+			if( common.length > 0 )
+			{
+				pushFuse(function(){
+					// that node has just been split: take the corner
+					// which is on the side of the common part
+					var end = ends[0].start() == common[0].start() ?
+						ends[0] : ends[1];
+					return [end,common[0]];
+				});
+			}
 		}
 		algorithm.sliceFace = function(){
-			return ends[0].left();
+			if( pathB.length > 0 )
+			{
+				return ends[0].left();
+			}
+			// The base is a loop: the only cut is along the common path,
+			// and there is none if the loop is attached to the apex.
+			return common.length > 0 ? common[0].left() : null;
 		};
 	}
 	apexNode.class[apexClass] = true;

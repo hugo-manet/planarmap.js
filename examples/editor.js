@@ -982,7 +982,10 @@ function sliceMap()
 		if( open )
 		{
 			slice.runAsync(relaxAfterStep,function(){
-				faceToOuter(slice.sliceFace());
+				if( slice.sliceFace() !== null )
+				{
+					faceToOuter(slice.sliceFace());
+				}
 				view.updateLayers();
 				view.updatePositions();
 			},sliceStepDelay);
