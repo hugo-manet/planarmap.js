@@ -369,6 +369,7 @@ CMap.findPathOutsidePolygon = function(coor,cornerIds,outerleft)
 	var distance = 0;
 	var index = 0;
 	var normal;
+	var fallbackDistance = -1, fallbackIndex = 0, fallbackNormal;
 	coor.forEach(function(p,i){
 		var d = p.copy().subVec(coor[cornerIds[0]]).norm() 
 			  + p.copy().subVec(coor[cornerIds[1]]).norm();
@@ -386,7 +387,20 @@ CMap.findPathOutsidePolygon = function(coor,cornerIds,outerleft)
 			index = i;
 			normal = n;
 		}
+		if( d > fallbackDistance )
+		{
+			fallbackDistance = d;
+			fallbackIndex = i;
+			fallbackNormal = n;
+		}
 	});
+	if( normal === undefined )
+	{
+		// no vertex faces away from the first corner (this used to throw
+		// below): just take the furthest one
+		index = fallbackIndex;
+		normal = fallbackNormal;
+	}
 	
 	// Rearrange box to line up with the normal
 	if( normal.x <= 0 && normal.y > 0 )
