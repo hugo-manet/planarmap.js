@@ -1089,7 +1089,7 @@ control.addPanel("forcelayout","Force layout",
 		force.maxRate, 1, 60, 1)
 	.addSlider("Shorter edges far from the outer face","depthscaling",
 		depthScaling, 0, 2, 0.1)
-	.addToggle("Slice upright","Off","On",sliceUprightOption)
+	.addToggle("Upright","Off","On",sliceUprightOption)
 		;	
 
 function getAllClasses(map) {
@@ -1910,18 +1910,21 @@ function showOpenedSliceProfiles(slice,baseEdge,apexNode)
 	var label = slice.distanceLabel;
 	var base = baseEdge.getOriented(
 		baseEdge.start.attr[label] < baseEdge.end.attr[label]);
-	if( baseEdge.start.attr[label] == baseEdge.end.attr[label]
-		|| base.right() != slice.sliceFace() )
+	// same distance at both ends: a slice on each side of the base
+	var both = baseEdge.start.attr[label] == baseEdge.end.attr[label];
+	if( baseEdge.start == baseEdge.end || slice.sliceFace() === null
+		|| (!both && base.right() != slice.sliceFace()) )
 	{
 		showProfiles(null);
 		return;
 	}
-	var tree = CMap.sliceProfiles(planarmap,base,apexNode);
+	var tree = CMap.sliceProfiles(planarmap,base,apexNode,
+		both ? slice.sliceFace() : undefined);
 	tree.sideEdge = function(f,step){
 		return tree.faces[f].corners[step+1].edge;
 	};
 	// with horizontal steps the slice cannot be glued back: no editing
-	tree.editable = tree.faces.every(function(f){
+	tree.editable = !both && tree.faces.every(function(f){
 		return f.word.indexOf("h") < 0;
 	});
 	tree.faces.forEach(function(f,i){
