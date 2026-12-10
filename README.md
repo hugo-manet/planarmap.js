@@ -14,6 +14,8 @@ Everything below is in [the editor](https://hugo-manet.github.io/planarmap.js/ex
 - *Random map...* (list of examples): a uniform random pointed planar map with a given number of
   edges, built step by step (random tree, inverse Schaeffer bijection, Tutte's bijection).
 - **O**: makes the selected face the outer face.
+- **B**: adds a joint to the selected edge (or to the edge of the selected corner) and bends it
+  towards the side that relieves the layout, to help an edge which is stuck.
 - Panel *Force layout*: shorter edges far from the outer face, *Upright* (on by default: slices are drawn
   apex on top, base at the bottom), cap on the number of updates per second, with a load indicator in the
   bottom right corner.
@@ -21,7 +23,7 @@ Everything below is in [the editor](https://hugo-manet.github.io/planarmap.js/ex
 
 **Slices of a map.**
 
-- **T**, with one edge (the base) and one node (the apex) selected: marks the leftmost geodesic from
+- **T**, with one edge or one corner (the base) and one node (the apex) selected: marks the leftmost geodesic from
   the base to the apex and labels the nodes by their distance to the apex.
 - **Shift+T** also cuts the map open along it, into a slice. The slice is then decomposed
   into its proximity profiles, shown at the bottom of the page (b = 0 only; a side between two nodes
