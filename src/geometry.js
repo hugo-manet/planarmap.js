@@ -230,7 +230,7 @@ CMap.pointInPolygon = function(coor,pt){
 	var angle = 0;
 	var prev = coor[coor.length-1].copy().subVec(pt);
 	coor.forEach(function(c){ 
-		var cur = c.copy().subvec(pt);
+		var cur = c.copy().subVec(pt);
 		angle += prev.angle(cur);
 		prev = cur;
 	});
