@@ -312,6 +312,12 @@ CMap.force = function (map){
 		{
 			targetlength *= edge.layout.relSpringLength;
 		}
+		if( "lengthFactor" in edge.layout )
+		{
+			// a second factor, left to the application (the editor uses
+			// it to shorten the edges far from the outer face)
+			targetlength *= edge.layout.lengthFactor;
+		}
 		var coupling = springCoupling;
 		if( "relSpringCoupling" in edge.layout )
 		{

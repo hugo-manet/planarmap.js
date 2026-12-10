@@ -52,7 +52,7 @@ CMap.ControlPanel = function(containerid){
 			var label = paneldiv.append("p").append("label")
 				.attr("class","switch-light switch-android");
 			var checkbox = label.append("input").attr("type","checkbox");
-			checkbox.property("checked",true);
+			checkbox.property("checked",!!setget());
 			label
 				.on("click",function(){
 

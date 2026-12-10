@@ -21,10 +21,136 @@ var force = CMap.force(planarmap)
 	.stretchForce(true)
 	.on("tick",function(){ 
 		layoutupdater.attemptStretch(planarmap);
+		keepSliceUpright();
 		view.updatePositions();
 	})
 	.resume();
-layoutupdater.onChange(function(){ force.resume() });
+layoutupdater.onChange(function(){
+	updateDepthScaling();
+	force.resume();
+});
+
+// Option of the force layout: the natural length of an edge decreases with
+// its distance to the outer face, as (1 + distance)^(-depthExponent), where
+// the distance is counted in faces. With exponent 0 all edges are alike.
+var depthExponent = 0;
+function updateDepthScaling()
+{
+	if( depthExponent == 0 )
+	{
+		planarmap.edges().forEach(function(e){
+			if( e.layout ) delete e.layout.lengthFactor;
+		});
+		return;
+	}
+	var label = "depth";
+	CMap.dualGraphDistance(planarmap,planarmap.outerface(),label);
+	planarmap.edges().forEach(function(e){
+		if( e.layout )
+		{
+			var depth = Math.min(e.left.attr[label],e.right.attr[label]);
+			e.layout.lengthFactor = Math.pow(1+Math.max(depth,0),-depthExponent);
+		}
+	});
+}
+function depthScaling(x)
+{
+	if( !arguments.length ) return depthExponent;
+	depthExponent = x;
+	updateDepthScaling();
+	force.resume();
+}
+
+// The slice currently in the map, if any: its base is the edge with class
+// "slicebase" and its apex the node with class "sliceapex". These classes
+// are set when a slice is marked, opened or generated, and are saved with
+// the map. Returns null unless there is exactly one of each.
+function findSlice()
+{
+	var bases = planarmap.edges().array().filter(function(e){
+		return e.class["slicebase"];
+	});
+	var apices = planarmap.nodes().array().filter(function(n){
+		return n.class["sliceapex"];
+	});
+	if( bases.length != 1 || apices.length != 1 )
+	{
+		return null;
+	}
+	return {base: bases[0], apex: apices[0]};
+}
+
+// Option of the force layout: keep the slice upright, apex above the middle
+// of the base, by rotating the whole drawing around the origin.
+var sliceUpright = false;
+function keepSliceUpright()
+{
+	var slice = sliceUpright ? findSlice() : null;
+	if( slice === null )
+	{
+		return;
+	}
+	var up = slice.apex.pos.minus(
+		slice.base.start.pos.plus(slice.base.end.pos).mult(0.5));
+	if( up.normSq() < 1e-12 )
+	{
+		return;
+	}
+	var angle = Math.PI/2 - Math.atan2(up.y,up.x);
+	if( Math.abs(Math.sin(angle/2)) > 0.001 )
+	{
+		CMap.forEachVertex(planarmap,function(v){
+			v.pos.rotate(angle);
+		});
+	}
+}
+function sliceUprightOption(x)
+{
+	if( !arguments.length ) return sliceUpright;
+	sliceUpright = x;
+	keepSliceUpright();
+	view.updatePositions();
+}
+
+// Close the slice currently in the map, which must have its own face as
+// outer face: its two boundaries are glued edge by edge starting from the
+// apex, and finally the copy of the base is removed. This undoes Shift+T.
+function closeSlice()
+{
+	var slice = findSlice();
+	function orientedBase()
+	{
+		return slice.base.getOriented(slice.base.left != planarmap.outerface());
+	}
+	if( slice === null || orientedBase().left() != planarmap.outerface() )
+	{
+		return;
+	}
+	addStateToUndoHistory();
+	(function step(){
+		var degree = planarmap.outerface().edges.length;
+		view.clearSelection();
+		if( degree <= 2 )
+		{
+			if( degree == 2 )
+			{
+				planarmap.removeEdge(orientedBase().next().edge);
+			}
+			view.updateLayers();
+			view.updatePositions();
+			return;
+		}
+		// Going around the outer face from the base: half of the other
+		// edges lead to the tip of the cut, where the next two are glued.
+		var before = orientedBase().next(degree/2);
+		view.addToSelection(before);
+		view.addToSelection(before.next());
+		startGlueEdges();
+		setTimeout(step,closeStepDelay);
+	})();
+}
+// time between two gluings, in milliseconds (a gluing itself takes 600)
+var closeStepDelay = 1000;
 
 // To be called after each elementary step of a long construction: a few
 // updates of the force layout, so that the next step finds some room.
@@ -77,7 +203,15 @@ function generateRandomMap(numEdges)
 // edge by edge. The nodes are labelled by their distance to the apex.
 function generateRandomSlice(halfDegrees,tight)
 {
-	var tree = CMap.randomSliceTree(halfDegrees,tight);
+	currentSliceTight = tight;
+	drawSliceTree(CMap.randomSliceTree(halfDegrees,tight));
+}
+// The tree of faces shown in the panel, and whether it must stay tight
+var currentSliceTree = null, currentSliceTight = false;
+// Replace the current map by the slice described by a tree of faces.
+function drawSliceTree(tree)
+{
+	currentSliceTree = tree;
 	var slice = CMap.sliceFromProfiles(tree);
 	var drawing = CMap.drawAbstractMap(planarmap,slice);
 	showProfiles(tree);
@@ -161,6 +295,38 @@ function showProfiles(tree)
 				.style("stroke",letter == "a" ? d3.rgb(profileColour(child)).darker(1.5) : "#404040")
 				.style("stroke-width",letter == "a" ? 4 : 1.2)
 				.style("stroke-dasharray",letter == "d" ? "3,2" : null);
+		});
+		// A click on a joint of the profile exchanges the two steps around
+		// it, with whatever they carry, and the slice is glued again. The
+		// tree of faces is otherwise unchanged.
+		face.word.forEach(function(letter,step){
+			if( step == 0 || letter == face.word[step-1] )
+			{
+				return;
+			}
+			svg.append("circle")
+				.attr("cx",margin + dx*step)
+				.attr("cy",margin + dy*(max-heights[step]))
+				.attr("r",3.5)
+				.style("fill","#ffffff")
+				.style("stroke","#404040")
+				.style("cursor","pointer")
+				.on("click",function(){
+					var word = face.word.slice();
+					word[step-1] = face.word[step];
+					word[step] = face.word[step-1];
+					if( currentSliceTight && word.join("").indexOf("de") >= 0 )
+					{
+						return; // would create a vertex of degree one
+					}
+					face.word = word;
+					var child = face.children[step-1];
+					face.children[step-1] = face.children[step];
+					face.children[step] = child;
+					addStateToUndoHistory();
+					view.clearSelection();
+					drawSliceTree(tree);
+				});
 		});
 		div.append("span").text("degree " + 2*face.m);
 	});
@@ -382,6 +548,9 @@ control.addPanel("forcelayout","Force layout",
 		force.lowerThreshold, 0.0, 0.2, 0.005)	
 	.addSlider("Max updates per second","maxrate",
 		force.maxRate, 1, 60, 1)
+	.addSlider("Shorter edges far from the outer face","depthscaling",
+		depthScaling, 0, 2, 0.1)
+	.addToggle("Slice upright","Off","On",sliceUprightOption)
 		;	
 
 function getAllClasses(map) {
@@ -684,6 +853,9 @@ d3.select("body").on("keydown",function(){
 			break;
 		case "t": // T or Shift + T
 			sliceMap();
+			break;
+		case "k":
+			closeSlice();
 			break;
 		case "m":
 			toggleMarker();
